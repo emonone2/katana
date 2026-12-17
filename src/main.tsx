@@ -35,6 +35,8 @@ function Icon({ name }: { name: string }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
+      {name === 'strike' && <path d="M4 20l5-5m-4-2 6 6M8 13l10-10 3-.5-.5 3-10 10" />}
+      {name === 'guard' && <path d="M12 2l8 4v6q0 6-8 10-8-4-8-10V6zM12 6v12" />}
       {name === 'pause' && <path strokeWidth="3.3" d="M8.3 5.5v13m7.4-13v13" />}
       {name === 'jump' && <path d="m4 12 8-8 8 8M12 5v15M5 21h14" />}
       {name === 'run' && (
@@ -122,6 +124,12 @@ function TouchControls({ game, action }: { game: Game; action: boolean }) {
       <button className="run" aria-label="Run" {...press('ShiftLeft')}>
         <Icon name="run" />
       </button>
+      <button className="guard" aria-label="Guard" {...press('KeyQ')}>
+        <Icon name="guard" />
+      </button>
+      <button className="strike" aria-label="Attack" {...press('KeyF')}>
+        <Icon name="strike" />
+      </button>
       {action && (
         <button className="use" {...press('KeyE')}>
           Ring
@@ -150,6 +158,22 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
                 </button>
               ))}
             </div>
+            <label>Light</label>
+            <div className="options">
+              {['Dawn', 'Dusk', 'Night'].map((label, i) => (
+                <button key={label} aria-pressed={h.lighting === i} onClick={() => game.sky(i)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label>Weather</label>
+            <div className="options">
+              {['Auto', 'Clear', 'Rain'].map((label, i) => (
+                <button key={label} aria-pressed={h.weather === i} onClick={() => game.climate(i)}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <label htmlFor="volume">Volume · {Math.round(h.volume * 100)}%</label>
             <input
               id="volume"
@@ -168,6 +192,7 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
         ) : won ? (
           <>
             <p>You rang all three bells and crossed the seven mountain passes.</p>
+            <p>Mountain seals found · {h.seals} / 3</p>
             <button className="primary" onClick={() => game.restart(0)}>
               Play again
             </button>
@@ -180,9 +205,10 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
             <button onClick={() => game.setMode('settings')}>Settings</button>
             <button onClick={() => game.restart(h.stage)}>Return to checkpoint</button>
             {h.stage !== 0 && <button onClick={() => game.restart(0)}>Restart journey</button>}
+            <p>Mountain seals · {h.seals} / 3</p>
             <div className="desktop">
               <Guide />
-              <small>C to crouch · R to center camera · Esc to pause</small>
+              <small>F to attack · Hold Q to guard · C to crouch · R to center camera · Esc to pause</small>
             </div>
             <small className="mobile">Drag to look · Double tap the view to recenter</small>
           </>
@@ -252,7 +278,32 @@ function App() {
               </button>
             </div>
           </header>
-          {h.guide && !h.hint && (
+          {(h.hp < 100 || h.enemy > 0) && (
+            <aside className="status">
+              <div>
+                {h.blocking ? 'Guarding' : 'Health'} <meter min="0" max="100" value={h.hp} />
+              </div>
+              {h.enemy > 0 && (
+                <div>
+                  Sentinel <meter min="0" max="90" value={h.enemy} />
+                </div>
+              )}
+            </aside>
+          )}
+          {h.hurt && <div className="hurt" />}
+          {h.enemy > 0 && !h.hint && (
+            <footer>
+              <div className="guide">
+                <span>
+                  <kbd>F</kbd> Attack · Chain strikes
+                </span>
+                <span>
+                  <kbd>Q</kbd> Hold to guard
+                </span>
+              </div>
+            </footer>
+          )}
+          {h.guide && !h.enemy && !h.hint && (
             <footer>
               <Guide />
             </footer>

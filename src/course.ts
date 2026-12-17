@@ -31,7 +31,11 @@ import {
   lerp,
 } from './art'
 import { crag, pine, torii, bridge, bell, lantern, verge } from './scenery'
-import { stream } from './air'
+import { fireSites, borders, paving } from './path'
+import { cascades } from './waterfall'
+import { ruins } from './shrine'
+import { buoyancy, lashLogs } from './raft'
+import { riverSurface } from './river'
 
 export type Floor = { x: number; z: number; y: number; w: number; d: number; kind: string; body: R.Collider }
 export const stages = [
@@ -74,6 +78,7 @@ function inkPool(g: T.Object3D, x: number, y: number, z: number) {
 }
 
 export function buildCourse(scene: T.Scene, world: R.World) {
+  const falls = cascades(scene)
   const floors: Floor[] = []
   const solids: R.Collider[] = []
   function wall(x: number, y: number, z: number, w: number, h: number, d: number) {
@@ -87,10 +92,10 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     floors.push(f)
     return f
   }
-  const chunks: { g: T.Group; s: number }[] = []
-  function section(s: number) {
+  const chunks: { g: T.Group; s: number; details: boolean }[] = []
+  function section(s: number, details = false) {
     const g = group(scene)
-    chunks.push({ g, s })
+    chunks.push({ g, s, details })
     return g
   }
   function slab(x: number, from: number, to: number, y: number, w: number, icy = false) {
@@ -119,14 +124,15 @@ export function buildCourse(scene: T.Scene, world: R.World) {
       for (let j = 0; j < nz; j++) {
         const px = x - w / 2 + (w / nx) * (i + 0.5),
           pz = z - d / 2 + (d / nz) * (j + 0.5)
-        const b = box(g, icy ? snow : stone, px, y - 0.133, pz, w / nx - 0.012, 0.26, d / nz - 0.014)
-        b.rotation.y = rand(-0.005, 0.005)
+        if (icy) box(g, snow, px, y - 0.133, pz, w / nx - 0.012, 0.26, d / nz - 0.014)
+        else paving(g, px, y, pz, w / nx - 0.006, d / nz - 0.006)
       }
     for (let i = 0; i < (icy ? w * 2.8 : 0); i++) {
       const px = x + rand(-0.48, 0.48) * w
       const len = rand(0.12, icy ? 1.32 : 0.57)
       cylinder(g, icy ? snow : darkRock, px, y - 0.14 - len * 0.5, -from, rand(0.04, 0.2), 0.004, len, 5)
     }
+    if (!icy) borders(section(-z, true), x, y, z, w, d)
     if (w > 5) {
       for (const dir of [-1, 1]) verge(g, x + dir * (w / 2 - 0.41), y, z, rand(0.71, 1.1))
     }
@@ -139,6 +145,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     gates.push(batch(g))
     for (const side of [-1, 1]) wall(side * 2.8 * k, y + 3 * k, -s, 0.76 * k, 6 * k, 0.75 * k)
   }
+  for (const p of fireSites) wall(p.x, p.y + 0.46, p.z, 0.45, 0.92, 0.45)
   const start = section(4)
   bridge(start)
   for (let i = -6; i < 9; i++) floor(0, 0.008 * (i - 1) ** 2 - 0.018, -i - 0.5, 3.1, 1, 0.21, 'wood')
@@ -199,8 +206,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
   }
   pine(rocks, 5.3, 3.98, -15, 0.86, PI + 0.21)
   pine(rocks, -5.56, -5.27, -14.77, 0.9, PI - 0.38)
-  stream(scene, 5.02, 5.22, -9.1, 2.41, 19, -0.68)
-  stream(scene, 4.93, 3.48, -9.14, 0.84, 15, -1.01)
+  falls.add(5.04, 5.33, -9.21, 3.1, 19, -0.68, true)
   for (let s = 39; s < 161; s += 13) {
     const g = section(s)
     for (const dir of [-1, 1]) {
@@ -209,7 +215,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
       crag(g, x, h, -s, rand(4.4, 6.3), 6.6, 29)
       crag(g, x - dir * 2.6, h - 2, -s + 3.8, 4, 4, 27, true)
       pine(g, x, h - 0.21, -s, rand(1.04, 1.76), rand(0, PI))
-      if (s >= 52 && s <= 130) stream(g, x - dir * 4.62, h - 1.26, -s + 1.18, 3, 19, -dir * 1.22)
+      if (s >= 52 && s <= 130) falls.add(x - dir * 4.62, h - 1.26, -s + 1.18, 3, 19, -dir * 1.22)
     }
   }
 
@@ -258,9 +264,12 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     box(gantry, timber, 0, 17.77, -s, 8.5, 0.38, 0.55)
   }
   box(gantry, timber, 0, 17.78, -94, 0.5, 0.51, 31)
+  const bellBodies: R.Collider[] = []
   const pivots = bells.map((b) => {
     wall(b.x + 0.86, b.y + 1.46, b.z, 0.32, 2.92, 0.32)
-    wall(b.x, b.y + 1.72, b.z, 0.79, 1.3, 0.79)
+    bellBodies.push(
+      world.createCollider(R.ColliderDesc.cylinder(0.58, 0.452).setTranslation(b.x, b.y + 1.71, b.z)),
+    )
     return bell(scene, b.x, b.y, b.z)
   })
   const ferries = [
@@ -273,12 +282,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
       d = raft ? 4.67 : 4
     const deck = group(scene)
     if (raft) {
-      for (let i = 0; i < 12; i++) {
-        const x = (i - 5.5) * 0.34
-        cylinder(deck, choose(wood), x, -0.167, 0, 0.175, 0.177, d, 10).rotation.x = PI / 2
-        for (const dir of [-1, 1])
-          cylinder(deck, rope, x, -0.167, 1.44 * dir, 0.19, 0.19, 0.18).rotation.x = PI / 2
-      }
+      lashLogs(deck, d)
     } else {
       for (let i = 0; i < 6; i++) box(deck, stone, ((i - 2.5) * w) / 6, -0.205, 0, w / 6 - 0.018, 0.41, d)
       for (const dir of [-1, 1]) {
@@ -292,14 +296,31 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     const f = floor(0, 10, -start, w, d, 0.42, raft ? 'wood' : 'lift')
     return { deck, f, start, end, t: 0, raft }
   })
+  const floating = buoyancy()
   const river = section(122)
+  const banks = [-1, 1].map((side) => {
+    for (let i = 0; i < 9; i++) {
+      const rock = mesh(
+        river,
+        new T.DodecahedronGeometry(1, 0),
+        darkRock,
+        side * (4.13 + sin(i + side) * 0.28),
+        9.12,
+        -115.7 - i * 1.53 + 0.32 * cos(i * 31 + side),
+      )
+      rock.rotation.y = i
+      rock.scale.set(1 + 0.17 * cos(i * 3), 0.83 + sin(i * 4 + side) * 0.41, 1.06 + 0.39 * sin(i * 14))
+    }
+    return wall(side * 3.71, 9.45, -122, 1.18, 0.75, 14.2)
+  })
   for (const side of [-1, 1]) {
     crag(river, side * 10, 12.25, -122, 6, 12, 29)
     crag(river, side * 7, 10.68, -126, 3.6, 7, 28, true)
     box(river, darkRock, side * 8, 1.2, -122, 5, 18, 14.5)
   }
-  stream(river, 0, 9.68, -122, 15, 14.3, 0, true)
-  stream(river, 0, 9.69, -114.88, 15, 25, 0)
+  const water = riverSurface(scene)
+  box(river, darkRock, 0, 6.42, -122, 15, 1, 14)
+  falls.add(0, 9.69, -115.38, 15, 25, 0)
   const snowline = slab(0, 129, 136, 10, 9, true)
   pine(snowline, 4.24, 10, -131, 0.92, PI / 2)
   for (let i = 0; i < 3; i++) {
@@ -339,34 +360,67 @@ export function buildCourse(scene: T.Scene, world: R.World) {
   ]) {
     wall(x, y + 1.48, -s, 0.64, 2.96, 0.64)
   }
+  // A narrow shortcut off the left edge of Broken Peaks ends at a ruined shrine.
+  const detour = slab(-8.42, 38.81, 42.53, 9, 3.46)
+  floor(-5.23, 9, -40.42, 3.08, 1.29, 0.16, 'wood')
+  for (let i = 0; i < 9; i++) {
+    box(detour, wood[i % wood.length], -3.94 - i * 0.334, 8.93, -40.42, 0.311, 0.14, 1.3 + sin(i) * 0.13)
+  }
+  for (const side of [-1, 1]) box(detour, timber, -5.23, 8.78, -40.42 + side * 0.48, 3.35, 0.16, 0.14)
+  ruins(section(41), section(68), section(151))
+  wall(-8.39, 9.83, -41.27, 0.67, 1.66, 0.57)
+  wall(4.82, 10.83, -68.51, 0.67, 1.66, 0.57)
+  wall(-4.33, 18.03, -150.54, 0.67, 1.66, 0.57)
+  for (const x of [-9.58, -7.16]) wall(x, 10.26, -41.39, 0.19, 2.52, 0.21)
   for (const { g } of chunks) batch(g)
   let opened = false,
     called = false,
     doorTime = 0,
     callTime = 0
-  const bellTime = [9, 9, 9]
-  function ring(id: number) {
-    bellTime[id] = 0
+  const pendulums = bells.map(() => ({ velocity: V(), angle: V(), age: 10 }))
+  function ring(id: number, impact: T.Vector3) {
+    const pendulum = pendulums[id]
+    pendulum.age = 0
+    const force = bells[id].clone().sub(impact)
+    force.y = 0
+    force.normalize()
+    pendulum.velocity.set(-force.z * 2.35, 0, force.x * 2.35)
     if (id === 0) opened = true
     if (id === 1) called = true
   }
   function reset(stage: number) {
+    for (const p of pendulums) {
+      p.age = 10
+      p.angle.setScalar(0)
+      p.velocity.setScalar(0)
+    }
     opened = stage >= 4
     called = stage >= 5
     doorTime = Number(opened)
     callTime = Number(called) * 3
     doorWall.setEnabled(!opened)
-    for (const ferry of ferries) ferry.t = 0
+    floating.reset()
+    for (const ferry of ferries) {
+      ferry.t = 0
+      if (ferry.raft) Object.assign(ferry.f, { x: 0, y: 10, z: -ferry.start })
+    }
   }
-  function tick(dt: number, time: number, standing?: Floor) {
+  function tick(dt: number, time: number, standing?: Floor, rider?: T.Vector3) {
     if (opened) {
       doorTime = Math.min(1, doorTime + dt * 0.78)
       if (doorTime > 0.63) doorWall.setEnabled(false)
     }
     if (called) callTime = Math.min(3, callTime + dt)
     pivots.forEach((g, i) => {
-      bellTime[i] += dt
-      g.rotation.x = sin(bellTime[i] * 8) * 0.51 * Math.exp(-bellTime[i] * 1.37)
+      const p = pendulums[i]
+      p.age += dt
+      p.velocity.addScaledVector(p.angle, -30 * dt).multiplyScalar(Math.exp(-1.67 * dt))
+      p.angle.addScaledVector(p.velocity, dt)
+      g.rotation.set(p.angle.x, 0.04 * sin(48 * p.age) * Math.exp(-3 * p.age), p.angle.z)
+      const center = V(0, -0.65, 0).applyQuaternion(g.quaternion).add(bells[i])
+      center.y += 2.36
+      bellBodies[i].setTranslation(center)
+      bellBodies[i].setRotation(g.quaternion)
     })
     doors.forEach((g, i) => (g.rotation.y = (i ? 1 : -1) * smoothstep(doorTime, 0, 1) * 1.51))
     pool.rotation.z = time * 0.089
@@ -378,6 +432,16 @@ export function buildCourse(scene: T.Scene, world: R.World) {
       const travel = smoothstep(ferry.t, 0.64, raft ? 5 : 4.28)
       const summon = raft ? 0 : (1 - smoothstep(callTime, 0.15, 3)) * 5.3
       const z = -lerp(start, end, travel) - summon
+      if (raft) {
+        const deckPos = floating.move(dt, time, deck, f, z, standing === f ? rider : undefined, banks)
+        const change = deckPos.clone().sub(V(f.x, f.y, f.z))
+        if (standing === f) carry.copy(change)
+        water.update(time, deckPos, change.length() / dt)
+        f.x = deckPos.x
+        f.y = deckPos.y
+        f.z = z
+        return
+      }
       const y = 10 + 0.074 * sin(time * 1.69 + i)
       const x = 0.14 * sin(time * 1.04 + i)
       if (standing === f) carry.set(x - f.x, y - f.y, z - f.z)
@@ -387,17 +451,29 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     })
     return carry
   }
-  function visible(s: number, cameraZ: number) {
+  function visible(s: number, cameraZ: number, q = 1) {
+    const reach = [34, 42, 49, 56][q]
+    for (let i = 0; i < bells.length; i++) pivots[i].parent!.visible = Math.abs(s + bells[i].z) < reach
+    for (const f of ferries) f.deck.visible = Math.abs(s + f.f.z) < reach
+    for (const door of doors) door.visible = Math.abs(s - 72) < reach
+    pool.visible = Math.abs(s - 26.7) < reach
     for (const gate of gates) {
       const behind = s + gate.position.z
-      gate.visible = Math.abs(behind) < 51 && (behind < 1.1 || cameraZ < gate.position.z - 0.69)
+      gate.visible = Math.abs(behind) < reach && (behind < 1.1 || cameraZ < gate.position.z - 0.69)
     }
-    for (const chunk of chunks) chunk.g.visible = chunk.s > s - 51 && chunk.s < s + 51
+    for (const chunk of chunks) {
+      const distance = Math.abs(s - chunk.s)
+      chunk.g.visible = distance < (chunk.details ? 13 + q * 4 : reach)
+    }
   }
   return {
     floors,
+    falls,
+    water,
     solids,
     ring,
+    bellBodies,
+    pendulums,
     reset,
     tick,
     visible,

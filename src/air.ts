@@ -1,18 +1,25 @@
 import * as T from 'three'
 import skyUrl from './assets/mountains.webp'
-import { V, group, rand, sin, cos, PI, mesh, paint, lerp, smoothstep, clamp } from './art'
+import { V, rand, sin, cos, PI, mesh, paint, lerp, smoothstep, clamp } from './art'
 
 const time = { value: 0 }
 const winter = { value: 0 }
 
 export async function sky(scene: T.Scene) {
   const panorama = await new T.TextureLoader().loadAsync(skyUrl)
+  scene.userData.panorama = panorama
   panorama.wrapS = T.MirroredRepeatWrapping
   panorama.wrapT = T.MirroredRepeatWrapping
   const material = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: { panorama: { value: panorama }, winter, time, portrait: { value: 0 } },
+    uniforms: {
+      tint: { value: V(1, 1, 1) },
+      panorama: { value: panorama },
+      winter,
+      time,
+      portrait: { value: 0 },
+    },
     vertexShader: `
       varying vec3 ray;
       void main(){
@@ -22,6 +29,7 @@ export async function sky(scene: T.Scene) {
     `,
     fragmentShader: `
       uniform sampler2D panorama;
+      uniform vec3 tint;
       uniform float winter, time, portrait;
       varying vec3 ray;
       void main(){
@@ -40,13 +48,17 @@ export async function sky(scene: T.Scene) {
         float disk=1.-smoothstep(.083,.084,r+.0007*sin(lon*620.));
         vec3 red=vec3(.873,.251,.119)+(.92-wash.g)*.22;
         red+=.33*smoothstep(.933,.99,streak);
+        red=mix(red,vec3(3.,2.35,1.7),1.-smoothstep(.25,.6,tint.r));
         color=mix(color,red,disk*(.98-.36*smoothstep(.945,.99,wash.g)));
         color+=vec3(.045,.018,.004)*exp(-r*5.);
         color=mix(color,vec3(grey*.91,grey*.965,grey*1.055),winter*.72);
-        gl_FragColor=vec4(color,1.);
+        float cloud=texture2D(panorama,coord*.87+vec2(.0034*time,.08)).r;
+        color+=.086*(cloud-.78)*smoothstep(.0,.46,lat);
+        gl_FragColor=vec4(color*tint,1.);
       }
     `,
   })
+  scene.userData.tint = material.uniforms.tint.value
   const dome = mesh(scene, new T.SphereGeometry(120, 52, 32), material)
   dome.onBeforeRender = () => {
     material.uniforms.portrait.value = 1 - smoothstep(innerWidth / innerHeight, 0.5, 1.08)
@@ -54,66 +66,6 @@ export async function sky(scene: T.Scene) {
   dome.castShadow = false
   dome.renderOrder = -100
   return dome
-}
-
-export function stream(
-  g: T.Object3D,
-  x: number,
-  y: number,
-  z: number,
-  w: number,
-  h: number,
-  angle = 0,
-  isLake = false,
-) {
-  const shader = new T.ShaderMaterial({
-    transparent: true,
-    depthWrite: isLake,
-    side: T.DoubleSide,
-    uniforms: { time, lake: { value: isLake } },
-    vertexShader: `
-      varying vec2 p;
-      uniform float time;
-      void main(){
-        p=uv;
-        vec3 v=position;
-        v.z+=.075*sin(25.*p.x+time)*sin(p.y*13.+time);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(v,1.);
-      }`,
-    fragmentShader: `
-      varying vec2 p;
-      uniform float time;
-      uniform bool lake;
-      float hash(vec2 p){return fract(sin(dot(p,vec2(129.89,78.233)))*43758.5453);}
-      float noise(vec2 p){
-        vec2 id=floor(p), f=fract(p);
-        f=f*f*(3.-2.*f);
-        return mix(mix(hash(id),hash(id+vec2(1.,0.)),f.x),
-                  mix(hash(id+vec2(0.,1.)),hash(id+vec2(1.,1.)),f.x),f.y);
-      }
-      void main(){
-        vec2 uv=p;
-        uv.y+=time*.43;
-        uv.x+=.009*sin(p.y*8.+time*1.7)+.003*noise(uv*18.);
-        float a=noise(uv*vec2(47.,6.));
-        float b=noise(uv*vec2(109.,9.));
-        float n=a*.62+b*.38;
-        float edge=smoothstep(0.,.15,min(uv.x,1.-uv.x));
-        if(lake){
-          float d=noise(vec2(p.x*14.,p.y*136.+time)+sin(p.yx*31.+time*.5)*.54);
-          vec3 c=mix(vec3(.065,.085,.111),vec3(.33,.38,.4),d*d);
-          c+=.43*smoothstep(.8,.93,d);
-          gl_FragColor=vec4(c,1.);
-        }else{
-          vec3 c=mix(vec3(.57,.65,.67),vec3(1.,.98,.92),n*1.52);
-          gl_FragColor=vec4(c,(.20+.54*n+.15*step(.63,b))*edge*smoothstep(0.,.32,p.y));
-        }
-      }`,
-  })
-  const water = mesh(g, new T.PlaneGeometry(w, h, 28, 24), shader, x, isLake ? y : y - h * 0.5, z)
-  water.castShadow = false
-  water.rotation.set(isLake ? -PI / 2 : 0, angle, 0)
-  return water
 }
 
 export function atmosphere(scene: T.Scene) {
@@ -151,11 +103,16 @@ export function atmosphere(scene: T.Scene) {
   )
   wing.setIndex([0, 1, 4, 1, 2, 3, 3, 4, 1, 0, 4, 5])
   const silhouette = new T.MeshBasicMaterial({ color: 0x241f20, side: T.DoubleSide })
+  // Distant silhouettes share one draw. The close birds in flock.ts have articulated rigs.
+  const silhouettes = new T.InstancedMesh(wing, silhouette, 38)
+  silhouettes.frustumCulled = false
+  scene.add(silhouettes)
   const birds = Array.from({ length: 19 }, (_, i) => {
-    const g = group(scene)
+    const g = new T.Group()
     const wings = [-1, 1].map((dir) => {
-      const o = mesh(g, wing, silhouette)
-      o.scale.x = dir
+      const o = new T.Object3D()
+      g.add(o)
+      o.rotation.y = dir < 0 ? PI : 0
       return o
     })
     g.rotation.y = rand(-1.13, -0.55)
@@ -181,8 +138,12 @@ export function atmosphere(scene: T.Scene) {
   return (t: number, pos: T.Vector3) => {
     time.value = t
     winter.value = smoothstep(-pos.z, 118, 137)
-    mist.forEach(({ sprite, x }, i) => (sprite.position.x = x + sin(t * 0.14 + i) * 2.9))
-    birds.forEach(({ g, wings, x, y, z, phase, flock }) => {
+    mist.forEach(({ sprite, x }, i) => {
+      sprite.visible = Math.abs(pos.z - sprite.position.z) < 39
+      sprite.position.x = x + sin(t * 0.14 + i) * 2.9
+      sprite.material.color.copy((scene.fog as T.FogExp2).color)
+    })
+    birds.forEach(({ g, wings, x, y, z, phase, flock }, index) => {
       const glide = flock ? t * 0.071 : t * 0.044 + 3
       g.position.set(
         23 * sin(glide - 0.83) + x,
@@ -194,7 +155,10 @@ export function atmosphere(scene: T.Scene) {
           (w.rotation.z =
             (i ? -1 : 1) * (0.22 + 0.55 * sin(phase + t * 6) * clamp(sin(phase + t * 1.1) + 0.5, 0, 1))),
       )
+      g.updateMatrixWorld()
+      wings.forEach((w, i) => silhouettes.setMatrixAt(2 * index + i, w.matrixWorld))
     })
+    silhouettes.instanceMatrix.needsUpdate = true
     leafMat.color.set(0xb83216).lerp(new T.Color(0xffffff), winter.value)
     seeds.forEach((a, i) => {
       dummy.position.set(

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { climate } from './climate'
 import { sky, atmosphere } from './air'
 import { V, clamp, damp, smoothstep } from './art'
 import type { Course } from './course'
@@ -27,9 +28,20 @@ export async function createView(canvas: HTMLCanvasElement) {
   sun.shadow.bias = -0.00018
   const fill = new T.DirectionalLight(0xd9e5ff, 1.18)
   fill.position.set(-1, 3, 6)
-  scene.add(fill, new T.HemisphereLight(0xfff4ea, 0xd3d7e8, 2.12), sun, sun.target)
+  const hemi = new T.HemisphereLight(0xfff4ea, 0xd3d7e8, 2.12)
+  scene.add(fill, hemi, sun, sun.target)
   const dome = await sky(scene)
+  const weather = climate(scene, sun, dome.material as T.ShaderMaterial, fill, hemi)
   const effects = atmosphere(scene)
+  // Downsample before the renderer prefilters the panorama for rough metal and wet wood.
+  const envCanvas = document.createElement('canvas')
+  envCanvas.width = 512
+  envCanvas.height = 256
+  envCanvas.getContext('2d')!.drawImage(scene.userData.panorama.image, 0, 0, 512, 256)
+  const skyLight = new T.CanvasTexture(envCanvas)
+  skyLight.mapping = T.EquirectangularReflectionMapping
+  skyLight.colorSpace = T.SRGBColorSpace
+  scene.environmentIntensity = 0.38
   let quality = 2
   function resize() {
     camera.aspect = innerWidth / innerHeight
@@ -41,7 +53,12 @@ export async function createView(canvas: HTMLCanvasElement) {
   function setQuality(q: number) {
     quality = q
     renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = q === 0 ? T.BasicShadowMap : T.PCFShadowMap
+    renderer.shadowMap.type = q === 0 ? T.BasicShadowMap : T.PCFSoftShadowMap
+    scene.environment = q >= 2 ? skyLight : null
+    sun.shadow.normalBias = q < 1 ? 0.037 : 0.021
+    const extent = [10, 13, 16, 18][q]
+    Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent })
+    sun.shadow.camera.updateProjectionMatrix()
     const res = [512, 1024, 2048, 4096][q]
     sun.shadow.map?.dispose()
     sun.shadow.map = null
@@ -63,7 +80,9 @@ export async function createView(canvas: HTMLCanvasElement) {
     zoom = 1
   }
   const ray = new T.Ray()
-  function draw(dt: number, t: number, pos: T.Vector3, course: Course, snap = false) {
+  const offset = V()
+  let accent = 0
+  function draw(dt: number, t: number, pos: T.Vector3, course: Course, snap = false, enemy?: T.Vector3) {
     const s = -pos.z,
       ramp = smoothstep(s, 6, 18)
 
@@ -72,8 +91,18 @@ export async function createView(canvas: HTMLCanvasElement) {
     focus.z = pos.z
     focus.y = snap ? pos.y : focus.y + (pos.y - focus.y) * follow
     const target = focus.clone().add(V(0, 1.72, 0))
-    const tilt = Math.min(1.41, pitch + 0.35 * ramp + 0.12 * smoothstep(s, 38, 46))
-    const desired = (5.88 + ramp * 1.12) * zoom
+    const strike = Math.min(...course.pendulums.map((b) => b.age))
+    const bellLook = smoothstep(strike, 0, 0.36) * (1 - smoothstep(strike, 0.72, 2.22))
+    const fallsLook = smoothstep(s, 1.4, 6.6) * (1 - smoothstep(s, 7.6, 12.6))
+    const framing = enemy
+      ? enemy.clone().sub(pos).multiplyScalar(0.26).clampLength(0, 0.97)
+      : V(0.54 * fallsLook, 0, 0)
+    framing.y = bellLook * 1.11
+    offset.lerp(framing, snap ? 1 : 1 - Math.exp(-dt * 4.2))
+    accent = damp(accent, enemy ? 0.45 : 0, 4, dt)
+    target.add(offset)
+    const tilt = Math.min(1.41, pitch - 0.14 * bellLook + 0.35 * ramp + 0.12 * smoothstep(s, 38, 46))
+    const desired = (5.88 + ramp * 1.12 + accent + 0.64 * bellLook - 0.22 * fallsLook) * zoom
     const dir = V().setFromSphericalCoords(1, Math.PI / 2 - tilt, yaw)
     ray.set(target, dir)
     let distance = desired
@@ -92,7 +121,10 @@ export async function createView(canvas: HTMLCanvasElement) {
     dist = snap ? distance : Math.min(distance, damp(dist, distance, 5, dt))
     camera.position.copy(target).addScaledVector(dir, Math.max(0.43, dist))
     camera.lookAt(target)
-    course.visible(s, camera.position.z)
+    const light = weather.update(t, pos, quality)
+    course.falls.update(t, pos, quality)
+    course.water.visible(s, quality, light)
+    course.visible(s, camera.position.z, quality)
     dome.position.copy(camera.position)
     const aim = V(Math.round(pos.x), Math.round(pos.y), Math.round(pos.z) - 5)
     sun.position.copy(aim).add(V(-18, 27, -11))
@@ -105,6 +137,7 @@ export async function createView(canvas: HTMLCanvasElement) {
   return {
     scene,
     renderer,
+    weather,
     draw,
     setQuality,
     orbit,

@@ -1,14 +1,26 @@
+import { relics } from './shrine'
+import { guards } from './guards'
+import { braziers } from './path'
+import { flock } from './flock'
 import R from '@dimforge/rapier3d-compat'
 import { V, clamp, shade } from './art'
-import { buildCourse, inFloor } from './course'
+import { bells, buildCourse, inFloor } from './course'
 import { createView } from './view'
 import { traveler } from './traveler'
 import { pilgrim, step } from './pilgrim'
+import { particles } from './waterfall'
 import { Soundscape } from './audio'
 
 export type Mode = 'playing' | 'pause' | 'won' | 'settings'
 export type HUD = {
   mode: Mode
+  seals: number
+  lighting: number
+  weather: number
+  hp: number
+  enemy: number
+  blocking: boolean
+  hurt: boolean
   stage: number
   hint: string
   action: boolean
@@ -24,8 +36,13 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   const world = new R.World(V(0, -19.8, 0))
   const course = buildCourse(view.scene, world)
   const audio = new Soundscape()
+  const fx = particles(view.scene)
+  const fires = braziers(view.scene)
+  const charms = relics(view.scene)
+  const birds = flock(view.scene, audio)
   const actor = traveler(view.scene)
-  const player = pilgrim(world, course, audio.play)
+  const player = pilgrim(world, course, audio.play, actor.sword.swing)
+  const rivals = guards(view.scene, world, player, actor, audio, fx.emit)
   const keys = new Set<string>(),
     stick = V()
   const footprints = Array.from({ length: 32 }, () => {
@@ -39,6 +56,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     movedAt = Infinity,
     dirty = true,
     lookPointer = -1
+  let attack = false
   let jump = false,
     interact = false,
     then = 0,
@@ -46,16 +64,23 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     snap = true
   let previous = ''
   function hud() {
-    let hint = player.hint()
+    let hint = player.hint() || charms.message(player.time)
     if (touch && player.pose().hang && hint) hint = 'Push forward to climb'
     const data = {
+      seals: charms.count,
       stage: player.stage,
+      hp: player.health,
+      enemy: rivals.target?.hp ?? 0,
+      blocking: player.guard,
+      hurt: player.stunned > 0,
       mode,
       hint,
       action: player.nearby() >= 0,
       fall: player.dead,
       guide: player.time < movedAt + 4,
       quality: view.quality,
+      weather: view.weather.weather,
+      lighting: view.weather.lighting,
       sound: audio.enabled,
       volume: audio.volume,
     }
@@ -68,7 +93,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   function release() {
     keys.clear()
     stick.set(0, 0, 0)
-    jump = interact = false
+    jump = interact = attack = false
     lookPointer = -1
   }
   function setMode(value: Mode) {
@@ -85,6 +110,8 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   }
   function restart(id: number) {
     player.spawn(id)
+    rivals.reset(id === 0)
+    if (!id) charms.reset()
     movedAt = id ? 0 : Infinity
     view.recenter()
     snap = true
@@ -102,6 +129,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     }
     if (mode !== 'playing') return
     keys.add(code)
+    if (code === 'KeyF') attack = true
     if (code === 'Space') jump = true
     if (code === 'KeyE') interact = true
     if (code === 'KeyR') view.recenter()
@@ -151,6 +179,9 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
       move,
       jump,
       interact,
+      attack,
+      block: keys.has('KeyQ'),
+      focus: player.nearby() === -1 ? rivals.target?.pos : undefined,
       run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
       duck: keys.has('KeyC'),
     }
@@ -159,14 +190,55 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     const before = player.standing
     const wasDead = player.dead
     player.tick(input())
+    audio.listen(player.pos, view.yaw)
+    fires(player.time, player.pos, fx.emit, audio, view.quality)
+    birds.update(player.time, step, player.pos)
+    attack = false
+    actor.root.position.copy(player.pos)
+    actor.root.rotation.set(player.collapse * 1.46, player.facing, 0, 'YXZ')
+    if (player.collapse) actor.root.position.y += 0.14 * player.collapse
     jump = interact = false
     if (wasDead && !player.dead) {
       snap = true
+      rivals.reset(false)
       view.recenter()
     }
     const f = player.standing
     if (f !== before && f?.kind === 'lift') audio.play('rope')
-    if (actor.update(player.time, step, player.pose())) {
+    for (const fall of course.falls.falls) {
+      if (fall.impact.distanceToSquared(player.pos) > 280) continue
+      fx.emit('spray', fall.impact, view.quality + 2, 1.5)
+      if (Math.random() < 0.29) fx.emit('vapor', fall.impact, 1, 1.92)
+    }
+    const raft = course.ferries[2]
+    if ((f !== before && f === raft.f) || (player.dead && !wasDead && Math.abs(player.pos.z + 122) < 7.8)) {
+      const splash = player.pos.clone()
+      splash.y = 9.7
+      course.water.ripple(splash)
+      fx.emit('spray', splash, 32, 0.47)
+      audio.at('splash', splash)
+    }
+    if (raft.t > 0.78 && raft.t < 4.95 && Math.random() < 0.52) {
+      const bow = raft.deck.position.clone()
+      bow.z -= 2.32
+      bow.y = 9.7
+      bow.x += (Math.random() < 0.5 ? -1 : 1) * 1.86
+      fx.emit('spray', bow, 3, 0.17)
+      if (Math.random() < 0.059) audio.at('splash', bow)
+    }
+    if (charms.update(player.time, player.pos, fx.emit, !player.dead)) {
+      player.heal()
+      audio.play('chime')
+    }
+    fx.update(step, canvas.height)
+    if (actor.update(player.time, step, player.pose(), player.guard, player.stunned)) {
+      if (f === raft.f) course.water.ripple(player.pos)
+      if (f?.kind === 'stone' || f?.kind === 'snow')
+        fx.emit(f.kind === 'stone' ? 'dust' : 'snow', player.pos, 5, 0.18)
+      if (player.pos.distanceTo(course.falls.falls[0].impact) < 4.55) {
+        fx.emit('spray', player.pos, 12, 0.23)
+        audio.play('splash')
+      }
       audio.play(f?.kind === 'wood' ? 'wood' : 'stone')
       if (f?.kind === 'snow') {
         const mark = footprints[foot % footprints.length]
@@ -177,19 +249,36 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
         foot++
       }
     }
+    if (actor.sword.swing.cutting && !player.dead && !player.finishing) {
+      course.bellBodies.forEach((body, i) => {
+        const hit = actor.sword.contact(body)
+        if (!hit) return
+        player.strike(i, hit)
+        audio.at('bell', hit)
+        birds.alert(bells[i], 8.45)
+        fx.emit('spark', hit, 20)
+      })
+    }
+    if (!player.finishing) rivals.tick()
+    if (!wasDead && player.dead && player.health === 0) audio.at('death', player.pos)
     if (player.complete) setMode('won')
   }
   function render(dt: number) {
     const p = player.pos
-    actor.root.position.copy(p)
-    actor.root.rotation.y = player.facing
-    const floor = course.floors.find((f) => f.y <= p.y + 0.05 && inFloor(f, p))
+
+    const floor = player.standing ?? course.floors.find((f) => f.y <= p.y + 0.05 && inFloor(f, p))
     actor.shadow.visible = !!floor
     if (floor) {
       actor.shadow.position.set(p.x, floor.y + 0.017, p.z)
       actor.shadow.material.opacity = clamp(0.88 - 0.39 * (p.y - floor.y), 0, 0.84)
     }
-    view.draw(dt, player.time, p, course, snap)
+    if (floor === course.ferries[2].f && player.standing === floor) {
+      const deck = course.ferries[2].deck
+      actor.shadow.position.y = p.y + 0.011
+      actor.shadow.quaternion.copy(deck.quaternion)
+      actor.shadow.rotateX(-Math.PI / 2)
+    } else actor.shadow.rotation.set(-Math.PI / 2, 0, 0)
+    view.draw(dt, player.time, p, course, snap, rivals.target?.pos)
     snap = dirty = false
   }
   function frame(now: number) {
@@ -201,7 +290,13 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
         update()
         accumulator -= step
       }
-      audio.update(player.time, -player.pos.z)
+      audio.update(
+        player.time,
+        player.pos,
+        course.falls.falls,
+        course.ferries[2].deck.position,
+        view.weather.rain,
+      )
       hud()
       dirty = true
     }
@@ -219,6 +314,16 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     key,
     stick,
     hud,
+    sky(i: number) {
+      view.weather.setLighting(i)
+      dirty = true
+      hud()
+    },
+    climate(i: number) {
+      view.weather.setWeather(i)
+      dirty = true
+      hud()
+    },
     quality(q: number) {
       view.setQuality(q)
       dirty = true

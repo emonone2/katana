@@ -1,5 +1,7 @@
+import { paving } from './path'
 import * as T from 'three'
 import {
+  batch,
   PI,
   V,
   rand,
@@ -66,7 +68,8 @@ export function pine(g: T.Group, x: number, y: number, z: number, scale = 1, ang
   p.rotation.y = angle
   p.scale.setScalar(scale)
   function bough(a: T.Vector3, b: T.Vector3, r: number, t: number) {
-    branch(p, bark, a, b, r, t)
+    branch(p, bark, a, b, r, t, r < 0.06 ? 4 : 7)
+    if (r < 0.06) return
     branch(
       p,
       timber,
@@ -144,7 +147,7 @@ for (const material of [strata, darkRock]) {
         `
       #include <fog_fragment>
       float cloud = smoothstep(5., 18., cameraPosition.y-vHeight);
-      gl_FragColor.rgb = mix(gl_FragColor.rgb,vec3(.934,.887,.818),cloud);
+      gl_FragColor.rgb = mix(gl_FragColor.rgb,fogColor,cloud);
     `,
       )
   }
@@ -335,7 +338,7 @@ export function bridge(g: T.Group) {
   const height = (z: number) => 0.008 * (z + 1.5) ** 2 - 0.018
   for (let i = 0; i < 45; i++) {
     const z = -8.84 + i / 3
-    const board = box(g, choose(wood), 0, height(z) - 0.095, z, rand(3.08, 3.28), 0.18, 0.315)
+    const board = paving(g, 0, height(z) - 0.005, z, rand(3.08, 3.28), 0.315, true)
     board.rotation.set(-0.016 * (z + 1.5), rand(-0.012, 0.012), rand(-0.014, 0.014))
     for (const sign of [-1, 1]) {
       cylinder(g, ink, 1.16 * sign, height(z) + 0.004, z, 0.038, 0.036, 0.03, 7)
@@ -404,6 +407,32 @@ export function bell(parent: T.Object3D, x: number, y: number, z: number) {
     cylinder(pivot, gold, 0, -h, 0, 0.368 + h * 0.12, 0.37 + h * 0.12, 0.036, 28)
   cylinder(pivot, rope, 0, -1.48, 0, 0.036, 0.036, 0.7)
   cylinder(pivot, lacquer, 0, -1.85, 0, 0.04, 0.09, 0.28)
-  return pivot
+  for (let i = 0; i < 28; i++) {
+    const q = (i * PI) / 14
+    const dx = sin(q),
+      dz = cos(q)
+    const boss = group(pivot, 0.422 * dx, -0.68, 0.422 * dz)
+    boss.rotation.y = q
+    if (i % 7 === 0) {
+      cylinder(boss, bronze, 0, 0, 0.009, 0.153, 0.122, 0.057, 24).rotation.x = PI / 2
+      for (let k = 0; k < 12; k++) {
+        const a = (k * PI) / 6
+        oval(boss, patina, sin(a) * 0.094, cos(a) * 0.094, 0.032, 0.021, 0.041, 0.015).rotation.z = -a
+      }
+      oval(boss, gold, 0, 0, 0.04, 0.054, 0.054, 0.015)
+    } else {
+      for (let j = 0; j < 3; j++) oval(boss, patina, 0, 0.19 - j * 0.086, 0, 0.021, 0.022, 0.019)
+      box(boss, patina, 0, -0.18, 0, 0.047, 0.047, 0.012).rotation.z = PI / 4
+    }
+  }
+  for (const y of [0.47, 0.93, 1.06]) {
+    mesh(pivot, new T.TorusGeometry(0.397 + y * 0.029, 0.012, 5, 40), patina, 0, -y, 0).rotation.x = PI / 2
+  }
+  mesh(pivot, new T.TorusGeometry(0.137, 0.037, 7, 20), bronze, 0, 0.065, 0)
+  return batch(pivot)
 }
-const bronze = mat(0x413d35)
+const patina = mat(0xb89248)
+const bronze = mat(0xb2965e, stone.map!, 0.03)
+bronze.roughness = 0.43
+bronze.metalness = 0.69
+bronze.roughnessMap = stone.map

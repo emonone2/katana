@@ -165,7 +165,8 @@ export function mesh(parent: T.Object3D, geo: T.BufferGeometry, m: T.Material, x
   return obj
 }
 const cube = new T.BoxGeometry()
-const sphere = new T.SphereGeometry(1, 14, 10)
+const sphere = new T.SphereGeometry(1, 12, 9)
+const smallSphere = new T.SphereGeometry(1, 7, 5)
 export function box(
   parent: T.Object3D,
   m: T.Material,
@@ -190,7 +191,7 @@ export function oval(
   h: number,
   d: number,
 ) {
-  const o = mesh(parent, sphere, m, x, y, z)
+  const o = mesh(parent, Math.min(w, h, d) < 0.054 ? smallSphere : sphere, m, x, y, z)
   o.scale.set(w, h, d)
   return o
 }
@@ -224,7 +225,11 @@ export function branch(
 }
 export function line(parent: T.Object3D, m: T.Material, points: T.Vector3[], r: number, n = 5) {
   const path = new T.CatmullRomCurve3(points)
-  return mesh(parent, new T.TubeGeometry(path, points.length * 2, r, n), m)
+  return mesh(
+    parent,
+    new T.TubeGeometry(path, points.length > 120 ? points.length : points.length * 2, r, n),
+    m,
+  )
 }
 export function profile(parent: T.Object3D, m: T.Material, rings: number[][], n = 20) {
   return mesh(
@@ -255,6 +260,8 @@ export function batch(g: T.Group) {
   for (const [m, geos] of buckets) {
     const combined = mesh(g, mergeGeometries(geos), m)
     combined.castShadow = !m.transparent
+    combined.matrixAutoUpdate = false
+    combined.updateMatrix()
     for (const geo of geos) geo.dispose()
   }
   return g

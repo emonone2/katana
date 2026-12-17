@@ -1,3 +1,4 @@
+import { katana } from './sword'
 import * as T from 'three'
 import {
   PI,
@@ -90,7 +91,7 @@ function kasa(head: T.Bone) {
   batch(hat)
   hat.rotation.x = -0.053
 }
-function robe(root: T.Group, hips: T.Bone, thighs: T.Bone[]) {
+function robe(root: T.Group, hips: T.Bone, thighs: T.Bone[], fabricColor: T.MeshStandardMaterial) {
   const geometry = new T.BufferGeometry()
   const vertices: number[] = [],
     indices: number[] = [],
@@ -126,7 +127,7 @@ function robe(root: T.Group, hips: T.Bone, thighs: T.Bone[]) {
   geometry.setAttribute('skinWeight', new T.Float32BufferAttribute(weights, 4))
   geometry.setIndex(indices)
   geometry.computeVertexNormals()
-  const fabric = blue.clone()
+  const fabric = fabricColor.clone()
   fabric.side = T.DoubleSide
   const coat = new T.SkinnedMesh(geometry, fabric)
   root.add(coat)
@@ -146,13 +147,18 @@ export type Posture = {
   balance: boolean
   land: number
 }
-export function traveler(scene: T.Scene) {
+const uniform = cloth(0x1a1a24),
+  charcoal = cloth(0x262934),
+  mask = cloth(0x11131a)
+export function traveler(scene: T.Scene, guard = false) {
+  const coatColor = guard ? charcoal : blue
+  const tunic = guard ? uniform : navy
   const root = group(scene)
   const hips = joint(root, 0, 0.905, 0),
     chest = joint(hips, 0, 0.11, 0),
     head = joint(chest, 0, 0.435, 0)
   const body = group(chest)
-  profile(body, navy, [
+  profile(body, tunic, [
     [0, -0.08],
     [0.186, -0.08],
     [0.199, 0.037],
@@ -162,8 +168,9 @@ export function traveler(scene: T.Scene) {
     [0, 0.456],
   ]).scale.z = 0.72
   for (let j = 0; j < 3; j++)
-    oval(body, j === 2 ? trim : blue, 0, 0.37 + j * 0.037, 0, 0.195 - j * 0.01, 0.072, 0.169 - j * 0.009)
-  for (const d of [-1, 1]) box(body, blue, 0.086 * d, 0.25, -0.138, 0.061, 0.34, 0.034).rotation.z = d * -0.6
+    oval(body, j === 2 ? trim : coatColor, 0, 0.37 + j * 0.037, 0, 0.195 - j * 0.01, 0.072, 0.169 - j * 0.009)
+  for (const d of [-1, 1])
+    box(body, coatColor, 0.086 * d, 0.25, -0.138, 0.061, 0.34, 0.034).rotation.z = d * -0.6
   const crest = mesh(body, new T.TorusGeometry(0.061, 0.006, 5, 24), cream, 0, 0.254, 0.182)
   crest.scale.y = 0.93
   for (const j of [-1, 0, 1])
@@ -174,7 +181,17 @@ export function traveler(scene: T.Scene) {
   oval(head, trim, 0, 0.024, -0.072, 0.12, 0.069, 0.082)
   for (const d of [-1, 1])
     line(head, ink, [V(d * 0.126, 0.178, -0.04), V(d * 0.103, 0.037, -0.084), V(0, -0.066, -0.096)], 0.008)
-  kasa(head)
+  if (guard) {
+    const hood = group(head)
+    oval(hood, uniform, 0, 0.11, 0.024, 0.161, 0.196, 0.165)
+    oval(hood, mask, 0, 0.018, -0.073, 0.134, 0.103, 0.109)
+    for (const d of [-1, 1]) {
+      oval(hood, mask, 0.114 * d, 0.013, -0.025, 0.055, 0.154, 0.109)
+      oval(hood, gold, 0.048 * d, 0.098, -0.14, 0.032, 0.009, 0.012).rotation.z = d * 0.21
+    }
+    oval(hood, charcoal, 0, 0.158, -0.075, 0.163, 0.049, 0.103)
+    batch(hood)
+  } else kasa(head)
   const belt = group(hips)
   for (let i = 0; i < 6; i++) {
     const band = cylinder(
@@ -192,14 +209,6 @@ export function traveler(scene: T.Scene) {
     band.rotation.z = 0.044 * sin(i * 2.5)
   }
   oval(belt, sash, -0.045, 0.077, 0.181, 0.102, 0.057, 0.038)
-  const sword = group(belt, -0.18, 0.079, 0.009)
-  sword.rotation.set(-1.16, 0, -0.39)
-  cylinder(sword, ink, 0, -0.414, 0, 0.031, 0.019, 1.096)
-  cylinder(sword, gold, 0, -0.975, 0, 0.023, 0.024, 0.05)
-  cylinder(sword, gold, 0, 0.102, 0, 0.09, 0.086, 0.022)
-  cylinder(sword, timber, 0, 0.28, 0, 0.027, 0.03, 0.345)
-  for (let j = 0; j < 8; j++)
-    cylinder(sword, cream, 0, 0.138 + j * 0.041, 0, 0.031, 0.031, 0.014).rotation.z = 0.41
   batch(belt)
   const gourd = joint(hips, 0.238, 0.108, 0.106)
   branch(gourd, rope, V(), V(0.048, -0.103, 0.022), 0.01)
@@ -207,6 +216,7 @@ export function traveler(scene: T.Scene) {
   oval(gourd, gold, 0.05, -0.286, 0.04, 0.089, 0.096, 0.085)
   cylinder(gourd, sash, 0.05, -0.216, 0.04, 0.067, 0.067, 0.024)
 
+  gourd.visible = !guard
   const limbs = [-1, 1].map((dir) => {
     const thigh = joint(hips, dir * 0.105, 0, 0)
     const knee = joint(thigh, 0, -0.409, 0),
@@ -235,10 +245,10 @@ export function traveler(scene: T.Scene) {
     box(sandal, rope, 0, 0.015, -0.115, 0.141, 0.02, 0.043)
     batch(sandal)
     const arm = group(shoulder)
-    oval(arm, navy, 0, -0.15, 0, 0.116, 0.259, 0.137)
+    oval(arm, tunic, 0, -0.15, 0, 0.116, 0.259, 0.137)
     profile(
       arm,
-      blue,
+      coatColor,
       [
         [0, -0.411],
         [0.139, -0.396],
@@ -261,11 +271,15 @@ export function traveler(scene: T.Scene) {
     root,
     hips,
     limbs.map((l) => l.thigh),
+    coatColor,
   )
+  const right = limbs[1]
+  const sword = katana(hips, right.hand, cream)
   const scarfGeo = new T.PlaneGeometry(0.146, 1.08, 5, 22)
-  const scarfMat = cream.clone()
+  const scarfMat = (guard ? sash : cream).clone()
   scarfMat.side = T.DoubleSide
   const scarf = mesh(chest, scarfGeo, scarfMat, -0.13, 0.41, 0.126)
+  if (guard) scarf.scale.set(0.81, 0.55, 0.9)
   scarf.frustumCulled = false
   const shadow = shade(scene, 0, 0, 0, 0.98, 0.68, 0.82)
   let stride = 0,
@@ -274,7 +288,7 @@ export function traveler(scene: T.Scene) {
     hanging = 0,
     crouch = 0,
     speed = 0
-  function update(t: number, dt: number, state: Posture) {
+  function update(t: number, dt: number, state: Posture, block = false, recoil = 0) {
     const { pull, ground } = state
     speed = damp(speed, state.speed, 16, dt)
     swing = damp(swing, Math.min(1, speed / 2.5), 17, dt)
@@ -306,6 +320,9 @@ export function traveler(scene: T.Scene) {
         dir * (0.171 + 0.4 * air + 0.12 * jog + (state.balance ? 0.82 : 0)) * (1 - hanging * 0.85)
       elbow.rotation.x = 0.24 + 0.51 * pace + 0.36 * air + 0.05 * cos(t * 2.2)
     }
+    chest.rotation.x += 0.61 * recoil
+    head.rotation.x += 0.25 * recoil
+    sword.pose(root, chest, right.shoulder, right.elbow, block)
     const p = scarfGeo.attributes.position
     for (let j = 0; j <= 22; j++)
       for (let i = 0; i <= 5; i++) {
@@ -321,5 +338,5 @@ export function traveler(scene: T.Scene) {
     scarfGeo.computeVertexNormals()
     return ground && speed > 0.5 && Math.floor((stride + 0.9) / PI) !== Math.floor((last + 0.9) / PI)
   }
-  return { root, shadow, update }
+  return { root, shadow, update, sword }
 }
