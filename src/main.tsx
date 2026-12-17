@@ -146,7 +146,7 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
     <div className="backdrop">
       <section className="panel" role="dialog" aria-modal="true" aria-label={h.mode}>
         <Seal />
-        <div className="eyebrow">Inkbound</div>
+        <div className="eyebrow">Katana</div>
         <h1>{won ? 'Summit reached' : settings ? 'Settings' : 'Journey paused'}</h1>
         {settings ? (
           <>
@@ -236,12 +236,12 @@ function App() {
   const g = game.current
   return (
     <main>
-      <canvas ref={canvas} aria-label="Inkbound, third-person mountain platformer" />
+      <canvas ref={canvas} aria-label="Katana, third-person mountain platformer" />
       <div className="wash" />
       {!h || !g ? (
         <div className="loading">
           <Seal />
-          <h1>Inkbound</h1>
+          <h1>Katana</h1>
           {error ? (
             <>
               <p>Unable to start the game. Use a browser with WebGL 2 enabled.</p>
