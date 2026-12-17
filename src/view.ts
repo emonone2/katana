@@ -72,7 +72,7 @@ export async function createView(canvas: HTMLCanvasElement) {
     focus.z = pos.z
     focus.y = snap ? pos.y : focus.y + (pos.y - focus.y) * follow
     const target = focus.clone().add(V(0, 1.72, 0))
-    const tilt = pitch + 0.35 * ramp + 0.12 * smoothstep(s, 38, 46)
+    const tilt = Math.min(1.41, pitch + 0.35 * ramp + 0.12 * smoothstep(s, 38, 46))
     const desired = (5.88 + ramp * 1.12) * zoom
     const dir = V().setFromSphericalCoords(1, Math.PI / 2 - tilt, yaw)
     ray.set(target, dir)

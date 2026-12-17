@@ -8,10 +8,11 @@ const winter = { value: 0 }
 export async function sky(scene: T.Scene) {
   const panorama = await new T.TextureLoader().loadAsync(skyUrl)
   panorama.wrapS = T.MirroredRepeatWrapping
+  panorama.wrapT = T.MirroredRepeatWrapping
   const material = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: { panorama: { value: panorama }, winter, time },
+    uniforms: { panorama: { value: panorama }, winter, time, portrait: { value: 0 } },
     vertexShader: `
       varying vec3 ray;
       void main(){
@@ -21,7 +22,7 @@ export async function sky(scene: T.Scene) {
     `,
     fragmentShader: `
       uniform sampler2D panorama;
-      uniform float winter, time;
+      uniform float winter, time, portrait;
       varying vec3 ray;
       void main(){
         vec3 dir=normalize(ray);
@@ -33,7 +34,7 @@ export async function sky(scene: T.Scene) {
         vec3 color=mix(vec3(grey),wash,.53);
         color=(color-.73)*1.19+.72;
         color=mix(color,vec3(.93,.886,.801),1.-smoothstep(-.69,-.41,lat));
-        vec3 sunDir=normalize(vec3(-.411,.129,-1.));
+        vec3 sunDir=normalize(mix(vec3(-.411,.129,-1.),vec3(-.195,.343,-1.),portrait));
         float r=distance(dir,sunDir);
         float streak=texture2D(panorama,coord+vec2(.002*time,.03)).g;
         float disk=1.-smoothstep(.083,.084,r+.0007*sin(lon*620.));
@@ -47,6 +48,9 @@ export async function sky(scene: T.Scene) {
     `,
   })
   const dome = mesh(scene, new T.SphereGeometry(120, 52, 32), material)
+  dome.onBeforeRender = () => {
+    material.uniforms.portrait.value = 1 - smoothstep(innerWidth / innerHeight, 0.5, 1.08)
+  }
   dome.castShadow = false
   dome.renderOrder = -100
   return dome
@@ -64,7 +68,7 @@ export function stream(
 ) {
   const shader = new T.ShaderMaterial({
     transparent: true,
-    depthWrite: !isLake ? false : true,
+    depthWrite: isLake,
     side: T.DoubleSide,
     uniforms: { time, lake: { value: isLake } },
     vertexShader: `
