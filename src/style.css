@@ -70,10 +70,24 @@ header {
   filter: drop-shadow(0 0 10px #fff0da);
 }
 .seal {
-  width: 53px;
-  height: 53px;
-  transform: rotate(-4deg);
-  color: var(--red);
+  display: block;
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 6px #180e0852);
+}
+.loading .seal {
+  width: clamp(92px, 14vw, 124px);
+  height: clamp(92px, 14vw, 124px);
+  filter: drop-shadow(0 10px 22px #1c100854);
+}
+.panel .seal {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 2px;
+  filter: drop-shadow(0 6px 14px #1c100845);
 }
 h1 {
   font:
@@ -324,9 +338,9 @@ input {
   .location h1 {
     font-size: 20px;
   }
-  .seal {
-    width: 41px;
-    height: 41px;
+  .location .seal {
+    width: 44px;
+    height: 44px;
   }
   .tools {
     gap: 7px;

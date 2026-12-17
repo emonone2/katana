@@ -6,21 +6,13 @@ import '@fontsource/cinzel/latin-600.css'
 import '@fontsource/dm-sans/latin-500.css'
 import '@fontsource/dm-sans/latin-700.css'
 import './style.css'
+import logoUrl from './assets/katana-logo.webp'
 import notices from '../THIRD-PARTY.txt?raw'
 
 document.head.appendChild(document.createComment(notices))
 
 function Seal() {
-  return (
-    <svg aria-hidden="true" className="seal" viewBox="0 0 60 60">
-      <path fill="currentColor" d="M6 2 33 3 46 1 57 4 56 15 58 25 57 56 44 58 12 56 2 58 4 29 2 13 4 2Z" />
-      <g fill="none" stroke="#fff1cd" strokeWidth="2.2" strokeLinejoin="round">
-        <path d="M7 7 52 6 53 52 7 53Z" opacity=".75" strokeWidth="1.3" />
-        <path d="M11 42Q20 33 28 15L39 32 43 26 50 41M16 45 24 36 27 38 33 30 41 43M10 35 15 26 19 31M24 46 32 39 36 45" />
-      </g>
-      <circle cx="41" cy="17" r="5" fill="#ffefcf" />
-    </svg>
-  )
+  return <img src={logoUrl} alt="" aria-hidden="true" className="seal" draggable={false} />
 }
 function Icon({ name }: { name: string }) {
   return (
