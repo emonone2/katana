@@ -538,3 +538,31 @@ input {
     bottom: 244px;
   }
 }
+.credit {
+  position: absolute;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: #fff4e1cc;
+  text-decoration: none;
+  text-shadow: 0 1px 3px #000000b8;
+  white-space: nowrap;
+  pointer-events: auto;
+  transition: color 0.18s;
+}
+.credit:hover,
+.credit:focus-visible {
+  color: #fff4e1;
+  text-decoration: underline;
+  outline: none;
+}
+.loading ~ .credit {
+  color: #5b4334d9;
+  text-shadow: none;
+}
+.loading ~ .credit:hover,
+.loading ~ .credit:focus-visible {
+  color: #241d19;
+}

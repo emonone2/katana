@@ -312,6 +312,14 @@ function App() {
       ) : (
         <Menu game={g} h={h} />
       )}
+      <a
+        className="credit"
+        href="https://web.facebook.com/md.ar.emon.2024"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        made by AR Emon
+      </a>
     </main>
   )
 }
