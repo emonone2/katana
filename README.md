@@ -1,6 +1,6 @@
 # Inkbound · A Mountain Pilgrimage
 
-[Play Inkbound on GitHub Pages](https://emonone2.github.io/japaness-game/)
+[Play Inkbound on GitHub Pages](https://emonone2.github.io/katana/)
 
 A third-person ink-wash platformer. Ascend the mountain, open the gate, ride the suspended platforms and raft, then ring the bell in the snow. The course has seven automatic checkpoints. Progress lasts for the open tab.
 
