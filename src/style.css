@@ -566,3 +566,41 @@ input {
 .loading ~ .credit:focus-visible {
   color: #241d19;
 }
+
+.panel .options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  font-size: 13px;
+}
+.panel .options:has(> :nth-child(6):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.panel .options:has(> :nth-child(7)) button:last-child {
+  grid-column: span 2;
+}
+@media (max-width: 420px) {
+  .panel .options button {
+    padding: 10px 2px;
+    font-size: 12px;
+  }
+}
+.touch .sneak {
+  bottom: 121px;
+  right: 152px;
+  font-size: 12px;
+}
+@media (max-width: 358px) {
+  .stick {
+    width: 100px;
+    height: 100px;
+    left: 12px;
+  }
+  .touch .sneak {
+    bottom: 182px;
+  }
+}
+.touch .heavy {
+  bottom: 181px;
+  right: 91px;
+  font-size: 12px;
+}

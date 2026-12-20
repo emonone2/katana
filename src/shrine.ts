@@ -77,7 +77,7 @@ function guardian(parent: T.Group, x: number, y: number, z: number) {
   box(g, stone, -0.14, 0.023, 0.65, 0.052, 0.019, 0.64).rotation.y = -1.32
 }
 
-export function ruins(g: T.Group, court: T.Group, summit: T.Group) {
+export function ruins(g: T.Group, court: T.Group, summit: T.Group, lamp: typeof lantern) {
   const shelter = group(g, -8.37, 9, -41.39)
   for (const side of [-1, 1]) {
     const x = side * 1.21
@@ -114,7 +114,8 @@ export function ruins(g: T.Group, court: T.Group, summit: T.Group) {
   }
   line(shelter, rope, cord, 0.029)
   guardian(g, -8.39, 9, -41.27)
-  lantern(g, -9.68, 9, -39.33, 0.72)
+  lamp(g, -9.68, 9, -39.33, 0.72)
+  lamp(g, -7.1, 9, -39.33, 0.72)
   guardian(court, 4.82, 10, -68.51)
   guardian(summit, -4.33, 17.2, -150.54)
 }

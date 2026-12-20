@@ -1,3 +1,4 @@
+import { surface } from './river'
 import { Swing } from './sword'
 import R from '@dimforge/rapier3d-compat'
 import type { Vector3 } from 'three'
@@ -12,12 +13,17 @@ export type Controls = {
   duck: boolean
   interact: boolean
   attack?: boolean
+  heavy?: boolean
+  side?: number
   block?: boolean
   focus?: Vector3
 }
 export type Sound =
   | 'splash'
   | 'swing'
+  | 'heavy'
+  | 'combo'
+  | 'counter'
   | 'jump'
   | 'land'
   | 'chime'
@@ -37,10 +43,17 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
   const capsule = world.createCollider(R.ColliderDesc.capsule(0.535, 0.29))
   const pos = V(),
     velocity = V()
+  let blessed = false
+  let immersed = false
   let ringing = false,
     approachUntil = 0,
     targetBell = -1,
     victory = 0
+  let blockHeld = false
+  let parryUntil = 0,
+    canParry = 0,
+    counterUntil = 0,
+    recoil = 0
   let hp = 100,
     stun = 0,
     graceHit = 0,
@@ -65,11 +78,14 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     capsule.setTranslation(V(pos.x, pos.y + 0.825, pos.z))
   }
   function spawn(id: number) {
+    immersed = false
+    if (!id) blessed = false
     stage = id
     hp = 100
+    parryUntil = canParry = counterUntil = recoil = 0
     stun = 0
     graceHit = 2
-    guard = false
+    guard = blockHeld = false
     const cp = stages[stage]
     pos.set(cp.x, cp.y + 0.026, -cp.s)
     velocity.set(0, 0, 0)
@@ -90,7 +106,8 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
   function nearby() {
     if (!ground || complete) return -1
     return bells.findIndex(
-      (b, i) => b.distanceTo(pos) < 3.05 && (i === 0 ? !course.opened : i === 1 ? !course.called : true),
+      (b, i) =>
+        b.distanceTo(pos) < 3.05 && (i === 0 ? !course.gateUnlocked : i === 1 ? !course.called : true),
     )
   }
   function handleLedge(input: Controls) {
@@ -102,7 +119,7 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
       pos.x = clamp(pos.x + input.move.x * step * 1.8, ledge.x - limit, ledge.x + limit)
       const grip = smoothstep(hangTime, 0, 0.21)
       pos.z = lerp(anchor.z, edge + 0.308, grip)
-      pos.y = lerp(anchor.y, ledge.y - 1.68, grip)
+      pos.y = lerp(anchor.y, ledge.y - 1.73, grip)
       facing = 0
       if (input.move.z > 0.4) {
         ledge = undefined
@@ -130,6 +147,20 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
   }
   function walk(input: Controls, carry: Vector3) {
     const { move } = input
+    // Crouch brakes near an edge and gives finer steering on the descent.
+    if (
+      duck &&
+      standing &&
+      !input.jump &&
+      !inFloor(standing, pos.clone().addScaledVector(move, 0.19)) &&
+      !course.floors.some(
+        (f) =>
+          f !== standing &&
+          Math.abs(f.y - standing!.y) < 0.26 &&
+          inFloor(f, pos.clone().addScaledVector(move, 0.24)),
+      )
+    )
+      move.setScalar(0)
     const speed = duck ? 1.92 : input.run ? 6.52 : 4.62
     const accel = ground ? 17 : 6.9
     velocity.x = damp(velocity.x, move.x * speed, accel, step)
@@ -202,6 +233,11 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     graceHit = 0.52
     targetBell = -1
     swing.reset()
+    if (!hp && blessed) {
+      blessed = false
+      hp = 35
+      sound('chime')
+    }
     if (!hp) dead = 0.94
     return true
   }
@@ -221,17 +257,33 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     const carry = course.tick(step, time, standing, pos)
     world.step()
     if (dead > 0) {
+      if (immersed) {
+        // Let the current carry the body while the checkpoint fades in.
+        velocity.y += step * (65 * (surface(pos.x, pos.z, time) - 0.68 - pos.y) - velocity.y * 9)
+        pos.y += velocity.y * step
+        pos.z += step * 0.82
+        pos.x += step * 0.22 * Math.sin(time * 2)
+        sync()
+      }
       dead -= step
       if (dead <= 0) spawn(stage)
       return
     }
     graceHit = Math.max(0, graceHit - step)
     stun = Math.max(0, stun - step)
+    const raised = !!input.block && !blockHeld
+    blockHeld = !!input.block
     if (stun > 0) input = { move: V(), jump: false, run: false, duck: false, interact: false }
+    recoil = Math.max(0, recoil - step * 2)
     guard = !!input.block && ground && !swing.active && !input.interact && !input.attack
+    if (raised && guard && time >= canParry) {
+      parryUntil = time + 0.16
+      canParry = time + 0.55
+    }
+    if (!guard) parryUntil = 0
     if (guard) input.move.multiplyScalar(0.35)
     duck = input.duck && ground
-    if (swing.tick(step)) sound('swing')
+    if (swing.tick(step)) sound(swing.cue)
     if (!ledge) {
       if (input.interact && ground) {
         targetBell = nearby()
@@ -257,7 +309,14 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
           input = { ...input, move: V(), attack: true }
         }
       }
-      if (input.attack) swing.begin()
+      if (input.attack) {
+        const counter = !ringing && counterUntil > time && !swing.active
+        swing.begin(
+          counter ? 'counter' : !ringing && input.heavy ? 'heavy' : 'swing',
+          ringing ? 0 : input.side,
+        )
+        if (counter) counterUntil = 0
+      }
       if (ringing) input = { ...input, move: V(), focus: undefined }
       if (input.focus && swing.phase < 0.31 && standing && !input.move.lengthSq()) {
         const stepIn = input.focus.clone().sub(pos)
@@ -276,6 +335,13 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     }
     const water = -pos.z > 114 && -pos.z < 129 && pos.y < 9.58
     if (water || pos.y < stages[stage].y - 5.7) {
+      immersed = water
+      if (water) {
+        standing = undefined
+        ground = false
+        velocity.y = -3.8
+        swing.reset()
+      }
       dead = 0.51
       sound(water ? 'water' : 'fall')
     }
@@ -284,9 +350,10 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     const id = nearby()
     const s = -pos.z
     if (dead > 0 || complete || victory > 0 || swing.active) return ''
+    if (counterUntil > time) return 'Perfect parry  ·  Strike to counter'
     if (ledge) return pull ? '' : 'Climb  ·  A / D to shimmy'
     if (id >= 0) return ['Open the gate', 'Call the platforms', 'Ring the summit bell'][id]
-    if (stage === 3 && !course.opened) return 'Ring the bell beside the gate'
+    if (stage === 3 && !course.gateUnlocked) return 'Ring the bell beside the gate'
     if (stage === 4 && !course.called) return 'Ring the bell to call the platforms'
     if (stage === 4 && !course.arrived) return 'Wait for the platform'
     if (standing) {
@@ -312,7 +379,9 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
       hang: !!ledge,
       pull,
       duck,
-      balance: standing?.kind === 'lift',
+      balance:
+        standing?.kind === 'lift' ||
+        (!!standing && (standing.w < 1.4 || (standing.kind === 'wood' && standing.d > 1 && standing.d < 2))),
       land,
     }
   }
@@ -321,6 +390,13 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     strike,
     capsule,
     hurt,
+    bless() {
+      blessed = true
+      hp = 100
+    },
+    get blessed() {
+      return blessed
+    },
     heal() {
       hp = Math.min(100, hp + 35)
     },
@@ -329,6 +405,19 @@ export function pilgrim(world: R.World, course: Course, sound: (name: Sound) => 
     },
     get health() {
       return hp
+    },
+    get parrying() {
+      return guard && time < parryUntil
+    },
+    get recoil() {
+      return recoil
+    },
+    defend(perfect: boolean) {
+      recoil = perfect ? 0.08 : 0.25
+      if (perfect) {
+        counterUntil = time + 0.68
+        parryUntil = 0
+      }
     },
     get stunned() {
       return stun / 0.28

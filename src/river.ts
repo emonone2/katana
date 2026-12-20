@@ -82,6 +82,7 @@ export function riverSurface(scene: T.Scene) {
       panorama: { value: scene.userData.panorama },
       rings: { value: circles },
       boat: { value: boat },
+      rain: { value: 0 },
       sunlight,
     },
     transparent: true,
@@ -125,7 +126,7 @@ export function riverSurface(scene: T.Scene) {
    uniform mat4 projector;
    uniform bool useMirror;
    uniform vec2 resolution;
-   uniform float t,sunlight;
+   uniform float t,sunlight,rain;
    varying vec3 world;
    varying float foam;
    ${waterNoise}
@@ -135,6 +136,11 @@ export function riverSurface(scene: T.Scene) {
      float current=noise(uv*vec2(7.,4.))+noise((p.yx+t*.34)*vec2(12.,21.))*.44;
      vec3 n=normalize(cross(dFdx(world),dFdy(world)));
      n=normalize(n+vec3(.036*sin(uv.x*45.+current*8.),0.,.057*sin(uv.y*27.+current*7.)));
+     vec2 cell=floor(p*3.);
+     float age=fract(t*1.8+fract(sin(dot(cell,vec2(27.,113.)))*4358.));
+     vec2 drop=fract(p*3.)-.5;
+     float ring=rain*(1.-age)*exp(-900.*pow(abs(length(drop)-age*.5),2.));
+     n=normalize(n+vec3(drop.x,0.,drop.y)*ring*.84);
      vec3 v=normalize(cameraPosition-world);
      float nv=max(0.,dot(n,v));
      float f=.052+.948*pow(1.-nv,3.6);
@@ -192,7 +198,8 @@ export function riverSurface(scene: T.Scene) {
     clock.value = t
     boat.set(pos.x, pos.z, clamp(speed * 0.49, 0, 1))
   }
-  function visible(s: number, quality: number, light: number) {
+  function visible(s: number, quality: number, light: number, rain: number) {
+    shader.uniforms.rain.value = rain
     active = quality >= 2 && Math.abs(s - 122) < 15
     interval = quality === 2 ? 1 / 30 : 0
     sunlight.value = light

@@ -1,3 +1,4 @@
+import { sway } from './wind'
 import * as T from 'three'
 import {
   V,
@@ -30,18 +31,7 @@ import type { Soundscape } from './audio'
 const clock = { value: 0 }
 const green = mat(0x636442)
 const grass = mat(0x747044)
-grass.onBeforeCompile = (shader) => {
-  shader.uniforms.seasonTime = clock
-  shader.vertexShader =
-    'uniform float seasonTime;\n' +
-    shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `
- #include <begin_vertex>
- transformed.x+=.055*uv.y*uv.y*sin(position.z*1.7+seasonTime*2.5+position.x);
- `,
-    )
-}
+sway(grass, '.065*uv.y*uv.y')
 const lichen = new T.IcosahedronGeometry(1, 0)
 const fallen = new T.OctahedronGeometry(1, 0)
 const red = mat(0xb53e1c)
@@ -56,7 +46,7 @@ const stains = paint(128, (c) => {
   }
 })
 const dirt = new T.MeshBasicMaterial({ map: stains, transparent: true, opacity: 0.66, depthWrite: false })
-const slabTints = [stone, 0xd9d3bf, 0xbbbaba, 0xede1cd].map((v) =>
+export const slabTints = [stone, 0xd9d3bf, 0xbbbaba, 0xede1cd].map((v) =>
   typeof v === 'number' ? mat(v, stone.map!, 0.058) : v,
 )
 // Local occlusion baked in paving UVs, under bevels and along narrow joints.

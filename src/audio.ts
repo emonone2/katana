@@ -1,3 +1,4 @@
+import { breeze } from './wind'
 import { Vector3 } from 'three'
 import type { Sound } from './pilgrim'
 
@@ -126,12 +127,47 @@ export class Soundscape {
     l.forwardZ.value = -Math.cos(yaw)
   }
   at(
-    name: 'caw' | 'flap' | 'bell' | 'swing' | 'clang' | 'hit' | 'step' | 'death' | 'crackle' | 'splash',
+    name:
+      | 'door'
+      | 'break'
+      | 'knock'
+      | 'creak'
+      | 'heavy'
+      | 'counter'
+      | 'combo'
+      | 'parry'
+      | 'sand'
+      | 'snow'
+      | 'mud'
+      | 'caw'
+      | 'flap'
+      | 'bell'
+      | 'swing'
+      | 'clang'
+      | 'hit'
+      | 'step'
+      | 'death'
+      | 'crackle'
+      | 'splash',
     pos: Vector3,
   ) {
     if (!this.enabled || !this.ctx || this.paused) return
     const out = this.spatial(pos)
-    if (name === 'caw') {
+    if (name === 'door') {
+      this.rustle(433, 0.49, 1.36, out)
+      this.tone(94, 0.14, 1.31, 0, 1.71, out)
+      this.tone(119, 0.13, 0.24, 0.98, 0.46, out)
+    } else if (name === 'creak') {
+      this.tone(133 + Math.random() * 65, 0.049, 0.37, 0, 1.55, out)
+      this.rustle(710, 0.094, 0.42, out)
+    } else if (name === 'knock' || name === 'break') {
+      this.rustle(1870, 0.58, 0.33, out)
+      for (let i = 0; i < (name === 'break' ? 8 : 1); i++)
+        this.tone(135 + Math.random() * 420, 0.096, 0.17, i * 0.024, 0.42, out)
+    } else if (name === 'snow' || name === 'mud' || name === 'sand') {
+      this.rustle(name === 'snow' ? 3900 : name === 'sand' ? 2120 : 630, 0.24, 0.25, out)
+      if (name === 'mud') this.tone(123, 0.1, 0.13, 0.044, 1.62, out)
+    } else if (name === 'caw') {
       const hz = 365 + Math.random() * 178
       for (const h of [1, 2.04, 3.07, 3.87]) this.tone(hz * h, 0.06 / h, 0.43, 0, 0.59, out)
       this.rustle(hz * 3, 0.11, 0.39, out)
@@ -149,6 +185,14 @@ export class Soundscape {
         this.tone(131 * h, 0.155 / h, length, 0, 0.998, out)
       }
       this.rustle(3810, 0.27, 0.121, out)
+    } else if (name === 'heavy' || name === 'counter' || name === 'combo' || name === 'swing') {
+      const pitch = { heavy: 820, counter: 2600, combo: 2100, swing: 1550 }[name]
+      const duration = { heavy: 0.49, counter: 0.19, combo: 0.21, swing: 0.29 }[name]
+      this.rustle(pitch * (0.9 + Math.random() * 0.22), 0.31, duration, out)
+      this.tone(pitch * 0.21, 0.044, duration, 0, 0.38, out)
+    } else if (name === 'parry') {
+      for (const hz of [1440, 2499, 4110]) this.tone(hz, 0.11, 1.28, 0, 1.03, out)
+      this.rustle(6900, 0.31, 0.12, out)
     } else if (name === 'clang') {
       for (const hz of [1289, 2057, 3541]) this.tone(hz, 0.087, 0.69, 0, 0.99, out)
       this.rustle(6200, 0.17, 0.086, out)
@@ -157,8 +201,8 @@ export class Soundscape {
     } else if (name === 'crackle') {
       this.rustle(3400, 0.082, 0.086, out)
       this.tone(770, 0.031, 0.032, 0, 0.38, out)
-    } else if (name === 'swing' || name === 'splash') {
-      this.rustle(name === 'splash' ? 3200 : 1650, 0.26, 0.32, out)
+    } else if (name === 'splash') {
+      this.rustle(3200, 0.26, 0.32, out)
     } else {
       this.tone(name === 'step' ? 144 : 211, 0.165, name === 'death' ? 0.92 : 0.17, 0, 0.34, out)
       this.rustle(951, name === 'step' ? 0.11 : 0.45, 0.24, out)
@@ -183,7 +227,7 @@ export class Soundscape {
     else if (name === 'rope') this.tone(183, 0.06, 0.51, 0, 1.6)
     else this.rustle(name === 'water' ? 2360 : 1850, 0.17, name === 'water' ? 1.23 : 0.39)
   }
-  update(t: number, p: Vector3, falls: { impact: Vector3 }[], raft: Vector3, rain: number) {
+  update(t: number, p: Vector3, falls: { impact: Vector3 }[], raft: Vector3, rain: number, night = 0) {
     if (!this.ctx || !this.enabled || this.paused) return
     const s = -p.z
     const waterfall = falls.reduce((a, b) =>
@@ -192,20 +236,30 @@ export class Soundscape {
     const river = new Vector3(0, 9.68, -122)
     const near = (source: Vector3, range: number) => Math.max(0, 1 - p.distanceTo(source) / range)
     this.wind!.gain.setTargetAtTime(
-      0.074 + 0.035 * Math.sin(t * 0.56) + 0.057 * rain,
+      0.052 + 0.045 * Math.abs(breeze.value) + 0.057 * rain,
       this.ctx.currentTime,
       0.2,
     )
     this.ambience('falls', waterfall, 2150, 0.49 * near(waterfall, 19))
     this.ambience('current', river, 760, (0.38 + 0.14 * Math.sin(t * 1.7)) * near(river, 18))
     this.ambience('wake', raft, 1720, (0.14 + 0.054 * Math.sin(t * 5)) * near(raft, 6))
-    this.ambience('rain', p, 5250, 0.08 * rain)
+    this.ambience('rain', p.clone().add(new Vector3(breeze.value, 2, 0)), 5250, 0.1 * rain)
+    this.ambience(
+      'gust',
+      p.clone().add(new Vector3(-3 * breeze.value, 2, 0)),
+      820,
+      0.08 * Math.abs(breeze.value),
+    )
     if (this.ctx.currentTime > this.nextForest && s < 135) {
       this.nextForest = this.ctx.currentTime + 4 + Math.random() * 8
       const out = this.spatial(p.clone().add(new Vector3(Math.random() > 0.5 ? 5 : -5, 4, -3)))
-      this.tone(1640, 0.038, 0.26, 0, 1.36, out)
-      this.tone(1950, 0.033, 0.27, 0.21, 0.77, out)
-      this.rustle(2470, 0.044, 0.85, out)
+      if (night > 0.5) {
+        for (let i = 0; i < 4; i++) this.tone(3400, 0.022, 0.109, i * 0.15, 1.07, out)
+      } else {
+        this.tone(1640, 0.038, 0.26, 0, 1.36, out)
+        this.tone(1950, 0.033, 0.27, 0.21, 0.77, out)
+        this.rustle(2470, 0.044, 0.85, out)
+      }
     }
     if (this.ctx.currentTime < this.nextNote) return
     const notes = [

@@ -129,12 +129,50 @@ const grain = wash('grain'),
   rock = wash('rock'),
   wall = cliffWash(),
   linen = wash('linen')
+// Derive wrapped tangent normals and roughness/metal wear from the same
+// brush strokes as the albedo. Share maps across tints and rig instances.
+const relief = new Map<T.Texture, { normal: T.Texture; finish: T.Texture }>()
+function detail(map: T.Texture) {
+  if (!relief.has(map)) {
+    const canvas = map.image as HTMLCanvasElement
+    const size = canvas.width
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, size, size).data
+    const height = (x: number, y: number) => pixels[4 * (((x + size) % size) + size * ((y + size) % size))]
+    const normal = paint(size, (c) => {
+      const image = c.createImageData(size, size)
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) {
+          const i = 4 * (x + size * y)
+          image.data[i] = 128 + (height(x - 1, y) - height(x + 1, y)) * 0.68
+          image.data[i + 1] = 128 + (height(x, y + 1) - height(x, y - 1)) * 0.68
+          image.data[i + 2] = image.data[i + 3] = 255
+        }
+      c.putImageData(image, 0, 0)
+    })
+    const finish = paint(size, (c) => {
+      const image = c.createImageData(size, size)
+      for (let i = 0; i < pixels.length; i += 4) {
+        image.data[i + 1] = 255 - pixels[i] * 0.21
+        image.data[i + 2] = 166 + pixels[i] * 0.47
+        image.data[i + 3] = 255
+      }
+      c.putImageData(image, 0, 0)
+    })
+    normal.colorSpace = finish.colorSpace = T.NoColorSpace
+    relief.set(map, { normal, finish })
+  }
+  return relief.get(map)!
+}
 export function mat(color: number, map?: T.Texture, bump = 0.012) {
+  const maps = map && [grain, rock, linen, wall].includes(map as T.CanvasTexture) ? detail(map) : undefined
   return new T.MeshStandardMaterial({
     color,
+    roughnessMap: maps?.finish ?? null,
+    normalMap: maps?.normal ?? null,
+    normalScale: new T.Vector2(bump * 17, bump * 17),
     roughness: 0.91,
     map: map ?? null,
-    bumpMap: map ?? null,
+    bumpMap: maps ? null : (map ?? null),
     bumpScale: bump,
   })
 }
@@ -150,6 +188,8 @@ export const stone = mat(0xe0dacd, rock, 0.048),
   snow = mat(0xf1f5ff)
 export const cloth = (color: number) => mat(color, linen)
 export const wood = [0xdec3a4, 0xc1a48c, 0xd0b896, 0xb29982, 0x947867].map((c) => mat(c, grain, 0.025))
+gold.metalness = 0.72
+gold.roughness = 0.32
 export const choose = <T>(array: T[]) => array[Math.floor(rand(0, array.length))]
 export function group(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const g = new T.Group()

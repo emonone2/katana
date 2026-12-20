@@ -1,12 +1,36 @@
 import * as T from 'three'
 import R from '@dimforge/rapier3d-compat'
-import { V, group, ink, gold, timber, batch, cylinder, mesh, clamp, smoothstep, lerp, sin, PI } from './art'
+import {
+  V,
+  group,
+  stone,
+  ink,
+  gold,
+  timber,
+  batch,
+  cylinder,
+  mesh,
+  clamp,
+  smoothstep,
+  lerp,
+  sin,
+  PI,
+} from './art'
 
+type Cut = 'swing' | 'heavy' | 'counter'
 export class Swing {
   age = 1
   combo = 0
   duration = 0.62
-  queued = false
+  kind: Cut = 'swing'
+  side = 0
+  queued?: { kind: Cut; side: number }
+  get cue() {
+    return this.kind === 'swing' && this.combo ? 'combo' : this.kind
+  }
+  get power() {
+    return this.kind === 'counter' ? 78 : this.kind === 'heavy' ? 64 : this.combo === 2 ? 52 : 34
+  }
   connected = new Set<R.Collider>()
   get active() {
     return this.age < this.duration
@@ -17,14 +41,17 @@ export class Swing {
   get cutting() {
     return this.phase >= 0.28 && this.phase <= 0.74
   }
-  begin() {
+  begin(kind: Cut = 'swing', side = 0) {
     if (this.active) {
-      if (this.phase > 0.28 && this.combo < 2) this.queued = true
+      if (this.phase > 0.28 && this.phase < 0.92 && this.combo < 2 && this.kind !== 'heavy')
+        this.queued = { kind, side }
       return
     }
     this.age = 0
     this.connected.clear()
-    this.duration = this.combo === 2 ? 0.71 : 0.59
+    this.kind = kind
+    this.side = side
+    this.duration = kind === 'heavy' ? 0.94 : kind === 'counter' ? 0.42 : this.combo === 2 ? 0.71 : 0.59
   }
   tick(dt: number) {
     const before = this.phase
@@ -32,14 +59,17 @@ export class Swing {
     if (!this.active) {
       if (this.queued) {
         this.combo++
-        this.queued = false
-        this.begin()
+        const { kind, side } = this.queued
+        this.queued = undefined
+        this.begin(kind, side)
       } else this.combo = 0
     }
     return before < 0.27 && this.phase >= 0.27
   }
   reset() {
-    this.queued = false
+    this.queued = undefined
+    this.kind = 'swing'
+    this.side = 0
     this.age = 1
     this.combo = 0
     this.connected.clear()
@@ -48,7 +78,9 @@ export class Swing {
 
 const steel = new T.MeshStandardMaterial({
   color: 0xccd7e1,
-  metalness: 0.65,
+  metalness: 0.81,
+  metalnessMap: stone.roughnessMap,
+  roughnessMap: stone.roughnessMap,
   roughness: 0.22,
   emissive: 0x495459,
   side: T.DoubleSide,
@@ -105,9 +137,10 @@ export function katana(hips: T.Bone, hand: T.Bone, wrap: T.Material) {
     const cut = smoothstep(u, 0.24, 0.73)
     const wind = smoothstep(u, 0, 0.26)
     const blend = block ? 1 : smoothstep(u, 0, 0.18) * (1 - smoothstep(u, 0.76, 1))
-    const side = swing.combo === 1 ? -1 : 1
-    const sweep = block ? -0.63 : side * (wind * 1.18 - 2.34 * cut)
-    const height = block ? 1.05 : lerp(0.63, -0.31, cut)
+    const side = swing.side || (swing.combo === 1 ? -1 : 1)
+    const heavy = swing.kind === 'heavy'
+    const sweep = block ? -0.63 : side * (wind * 1.18 - 2.34 * cut) * (heavy ? 0.49 : 1)
+    const height = block ? 0.88 : heavy ? lerp(1.19, -0.86, cut) : lerp(0.63, -0.31, cut)
     chest.rotation.y -= sweep * 0.45 * blend
     chest.rotation.x -= sin(cut * PI) * 0.13 * blend
     shoulder.rotation.x = lerp(shoulder.rotation.x, 1.44 + 0.14 * wind, blend)
@@ -137,5 +170,52 @@ export function katana(hips: T.Bone, hand: T.Bone, wrap: T.Material) {
       }
     }
   }
-  return { pose, swing, contact, start, end }
+  function clash(other: { start: T.Vector3; end: T.Vector3 }) {
+    if (!swing.cutting || !drawn) return
+    const segment = new T.Line3(other.start, other.end)
+    const sample = V(),
+      closest = V()
+    for (let i = 0; i <= 12; i++) {
+      sample.lerpVectors(start, end, i / 12)
+      segment.closestPointToPoint(sample, true, closest)
+      if (closest.distanceToSquared(sample) < 0.028) return closest
+    }
+  }
+  return { pose, swing, contact, start, end, clash }
+}
+
+// Sample the animated blade in world space at physics frequency.
+export function trail(scene: T.Scene, sword: ReturnType<typeof katana>) {
+  const geo = new T.BufferGeometry()
+  const vertices = new T.Float32BufferAttribute(new Float32Array(8 * 6), 3)
+  const indices = []
+  for (let i = 0; i < 14; i += 2) indices.push(i, i + 1, i + 2, i + 1, i + 2, i + 3)
+  geo.setIndex(indices)
+  geo.setAttribute('position', vertices)
+  const material = new T.MeshBasicMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+  })
+  const ribbon = mesh(scene, geo, material)
+  ribbon.frustumCulled = ribbon.visible = ribbon.castShadow = false
+  let count = 0
+  return () => {
+    const { swing, start, end } = sword
+    if (!swing.cutting) {
+      count = 0
+      ribbon.visible = false
+      return
+    }
+    vertices.array.copyWithin(6, 0, 42)
+    start.toArray(vertices.array, 0)
+    end.toArray(vertices.array, 3)
+    vertices.needsUpdate = true
+    count = Math.min(8, count + 1)
+    geo.setDrawRange(0, (count - 1) * 6)
+    material.color.set(swing.kind === 'counter' ? 0xffc362 : 0xbbecff)
+    material.opacity = 0.32 * sin((PI * (swing.phase - 0.28)) / 0.46)
+    ribbon.visible = count > 1
+  }
 }

@@ -119,12 +119,18 @@ function TouchControls({ game, action }: { game: Game; action: boolean }) {
       <button className="guard" aria-label="Guard" {...press('KeyQ')}>
         <Icon name="guard" />
       </button>
+      <button className="sneak" aria-label="Crouch" {...press('KeyC')}>
+        Sneak
+      </button>
+      <button className="heavy" aria-label="Heavy attack" {...press('KeyG')}>
+        Heavy
+      </button>
       <button className="strike" aria-label="Attack" {...press('KeyF')}>
         <Icon name="strike" />
       </button>
       {action && (
         <button className="use" {...press('KeyE')}>
-          Ring
+          Use
         </button>
       )}
     </div>
@@ -152,7 +158,7 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
             </div>
             <label>Light</label>
             <div className="options">
-              {['Dawn', 'Dusk', 'Night'].map((label, i) => (
+              {['Dawn', 'Dusk', 'Night', 'Morning', 'Afternoon', 'Cycle'].map((label, i) => (
                 <button key={label} aria-pressed={h.lighting === i} onClick={() => game.sky(i)}>
                   {label}
                 </button>
@@ -160,7 +166,7 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
             </div>
             <label>Weather</label>
             <div className="options">
-              {['Auto', 'Clear', 'Rain'].map((label, i) => (
+              {['Auto', 'Clear', 'Heavy rain', 'Cloudy', 'Light rain', 'Mist', 'Wind'].map((label, i) => (
                 <button key={label} aria-pressed={h.weather === i} onClick={() => game.climate(i)}>
                   {label}
                 </button>
@@ -198,11 +204,17 @@ function Menu({ game, h }: { game: Game; h: HUD }) {
             <button onClick={() => game.restart(h.stage)}>Return to checkpoint</button>
             {h.stage !== 0 && <button onClick={() => game.restart(0)}>Restart journey</button>}
             <p>Mountain seals · {h.seals} / 3</p>
+            {h.blessed && <p>Amber blessing · Survive one fatal blow</p>}
             <div className="desktop">
               <Guide />
-              <small>F to attack · Hold Q to guard · C to crouch · R to center camera · Esc to pause</small>
+              <small>
+                F to attack · G for heavy · Tap Q to parry or hold to guard · C to crouch · R to center camera
+                · Esc to pause
+              </small>
             </div>
-            <small className="mobile">Drag to look · Double tap the view to recenter</small>
+            <small className="mobile">
+              Drag to look · Double tap to recenter · Tap shield to parry, then strike to counter
+            </small>
           </>
         )}
       </section>
@@ -287,10 +299,10 @@ function App() {
             <footer>
               <div className="guide">
                 <span>
-                  <kbd>F</kbd> Attack · Chain strikes
+                  <kbd>F</kbd> Chain strikes · <kbd>G</kbd> Heavy
                 </span>
                 <span>
-                  <kbd>Q</kbd> Hold to guard
+                  <kbd>Q</kbd> Parry / hold to guard
                 </span>
               </div>
             </footer>

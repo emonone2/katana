@@ -148,6 +148,7 @@ export function cascades(scene: T.Scene) {
 }
 
 const styles = {
+  drop: [0xcae3ff, 0.029, 0.19, 0.62, 9],
   spray: [0xd1eeea, 0.048, 0.54, 1.9, 8],
   vapor: [0xd7eeed, 1.97, 1.62, 0.65, -0.35],
   dust: [0xb99a73, 0.29, 0.51, 0.45, -0.36],

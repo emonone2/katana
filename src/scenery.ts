@@ -1,4 +1,5 @@
 import { paving } from './path'
+import { sway } from './wind'
 import * as T from 'three'
 import {
   batch,
@@ -61,6 +62,12 @@ const foliage = paint(512, (c) => {
   }
 })
 const leaves = new T.MeshBasicMaterial({ map: foliage, alphaTest: 0.38, side: T.DoubleSide })
+const twig = timber.clone()
+const canopy = '.075*(1.+.28*sin(at.y*2.))'
+for (const material of [leaves, twig]) sway(material, canopy)
+sway(paper, '.092*(1.-uv.y)')
+const cord = rope.clone()
+sway(cord, '.036*(1.-smoothstep(1.,2.68,abs(position.x)))')
 const moss = mat(0x51513e)
 const sprig = new T.PlaneGeometry()
 export function pine(g: T.Group, x: number, y: number, z: number, scale = 1, angle = 0) {
@@ -68,7 +75,7 @@ export function pine(g: T.Group, x: number, y: number, z: number, scale = 1, ang
   p.rotation.y = angle
   p.scale.setScalar(scale)
   function bough(a: T.Vector3, b: T.Vector3, r: number, t: number) {
-    branch(p, bark, a, b, r, t, r < 0.06 ? 4 : 7)
+    branch(p, r < 0.06 && t < 0.06 ? twig : bark, a, b, r, t, r < 0.06 ? 4 : 7)
     if (r < 0.06) return
     branch(
       p,
@@ -262,6 +269,12 @@ export function lantern(parent: T.Group, x: number, y: number, z: number, scale 
     ],
     8,
   )
+  const light = new T.MeshBasicMaterial({
+    color: 0xffbb56,
+    transparent: true,
+    opacity: 0.66,
+    depthWrite: false,
+  })
   box(g, light, 0, 1.29, 0, 0.45, 0.54, 0.45)
   for (const i of [-1, 1]) for (const j of [-1, 1]) box(g, ink, 0.24 * i, 1.32, 0.24 * j, 0.06, 0.6, 0.06)
   profile(
@@ -278,8 +291,8 @@ export function lantern(parent: T.Group, x: number, y: number, z: number, scale 
     4,
   ).rotation.y = PI / 4
   oval(g, strata, 0, 1.96, 0, 0.1, 0.13, 0.1)
+  return { light, at: V(x, y + 1.29 * scale, z) }
 }
-const light = new T.MeshBasicMaterial({ color: 0xffbb56 })
 export function torii(parent: T.Group, x: number, y: number, z: number, k = 1) {
   const g = group(parent, x, y, z)
   g.scale.setScalar(k)
@@ -319,7 +332,7 @@ export function torii(parent: T.Group, x: number, y: number, z: number, k = 1) {
       const angle = i * 1.52 + (j * 2 * PI) / 3
       return pos(i / 60 - 1).add(V(0, cos(angle) * 0.038, sin(angle) * 0.038))
     })
-    line(g, j === 1 ? timber : rope, pts, 0.042)
+    line(g, cord, pts, 0.042)
   }
   for (let i = -3; i <= 3; i++) {
     const flag = group(g, ...pos(i / 3.9).toArray())
@@ -435,4 +448,4 @@ const patina = mat(0xb89248)
 const bronze = mat(0xb2965e, stone.map!, 0.03)
 bronze.roughness = 0.43
 bronze.metalness = 0.69
-bronze.roughnessMap = stone.map
+bronze.metalnessMap = stone.roughnessMap

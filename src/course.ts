@@ -1,3 +1,4 @@
+import { suspension } from './suspension'
 import * as T from 'three'
 import R from '@dimforge/rapier3d-compat'
 import {
@@ -30,7 +31,7 @@ import {
   smoothstep,
   lerp,
 } from './art'
-import { crag, pine, torii, bridge, bell, lantern, verge } from './scenery'
+import { crag, pine, torii, bell, lantern, verge } from './scenery'
 import { fireSites, borders, paving } from './path'
 import { cascades } from './waterfall'
 import { ruins } from './shrine'
@@ -138,6 +139,12 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     }
     return g
   }
+  const lamps: ReturnType<typeof lantern>[] = []
+  function lamp(...args: Parameters<typeof lantern>) {
+    const l = lantern(...args)
+    lamps.push(l)
+    return l
+  }
   const gates: T.Group[] = []
   function arch(y: number, s: number, k = 1) {
     const g = group(scene, 0, y, -s)
@@ -147,11 +154,11 @@ export function buildCourse(scene: T.Scene, world: R.World) {
   }
   for (const p of fireSites) wall(p.x, p.y + 0.46, p.z, 0.45, 0.92, 0.45)
   const start = section(4)
-  bridge(start)
-  for (let i = -6; i < 9; i++) floor(0, 0.008 * (i - 1) ** 2 - 0.018, -i - 0.5, 3.1, 1, 0.21, 'wood')
+  const bridgeRoot = group(scene)
+  const crossing = suspension(bridgeRoot, floor)
   for (const dir of [-1, 1]) {
     wall(1.44 * dir, 0.6, 1.5, 0.14, 1.6, 15)
-    lantern(start, dir * 1.89, 0.54, -9.66, 0.92)
+    lamp(start, dir * 1.89, 0.54, -9.66, 0.92)
     crag(start, dir * 1.82, 0.57, -9.6, 0.93, 0.98, 19)
   }
   for (let i = 0; i < 14; i++) {
@@ -183,7 +190,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
   arch(4.45, 24.85, 1.09)
   for (const i of [-1, 1]) {
     wall(i * 3.78, 5.43, -22.89, 0.64, 1.98, 0.64)
-    lantern(gate, i * 3.78, 4.45, -22.89)
+    lamp(gate, i * 3.78, 4.45, -22.89)
   }
   pine(gate, -5.35, 4.45, -24.25, 1.11, PI + 1.25)
   pine(gate, 4.79, 4.45, -28, 0.88, 0.44)
@@ -236,10 +243,11 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     wall(i * 3.72, 11, -65, 0.66, 2, 0.66)
     wall(i * 4.44, 12.08, -72, 4.1, 4.16, 1.1)
     box(court, ink, i * 4.44, 14.21, -72, 4.22, 0.21, 1.51)
-    lantern(court, i * 3.72, 10, -65)
+    lamp(court, i * 3.72, 10, -65)
   }
   line(court, ink, [V(-1.2, 9.94, -64), V(1.6, 9.94, -66.2), V(1.3, 9.95, -68), V(3.24, 9.93, -70)], 0.095)
-  const doorWall = wall(0, 12, -72, 5, 4, 0.29)
+  const doorBodies = [-1, 1].map((dir) => wall(dir * 1.195, 12, -72, 2.39, 4, 0.29))
+  let gateUnlocked = false
   const doors = [-1, 1].map((dir) => {
     const g = group(scene, dir * 2.39, 10, -72)
     for (let i = 0; i < 8; i++) box(g, choose(wood), -dir * (i + 0.5) * 0.299, 1.99, 0, 0.29, 3.98, 0.22)
@@ -251,7 +259,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     return batch(g)
   })
   const dock = slab(0, 75, 80, 10, 8.42)
-  lantern(dock, -2.65, 10, -78)
+  lamp(dock, -2.65, 10, -78)
   const across = slab(0, 108, 115, 10, 9)
   arch(10, 110, 0.78)
   pine(across, -4.16, 10, -112, 0.88, 1.29)
@@ -318,6 +326,20 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     crag(river, side * 7, 10.68, -126, 3.6, 7, 28, true)
     box(river, darkRock, side * 8, 1.2, -122, 5, 18, 14.5)
   }
+  // Optional bank route. Leave the entire swept centre lane open.
+  for (let i = 0; i < 5; i++) {
+    const x = 3.73 + 0.12 * cos(i * 3)
+    const z = -116.45 - i * 2.74
+    const y = 10.14 + 0.12 * sin(i * 3)
+    floor(x, y, z, 1.24, 1.32, 0.7)
+    box(river, stone, x, y - 0.37, z, 1.24, 0.74, 1.32)
+  }
+  const drift = group(scene)
+  cylinder(drift, wood[4], 0, 0, 0, 0.18, 0.17, 1.72).rotation.x = PI / 2
+  for (const z of [-0.57, 0.63]) cylinder(drift, timber, 0, 0, z, 0.19, 0.19, 0.07).rotation.x = PI / 2
+  batch(drift)
+  const driftBody = wall(-3, 9.78, -122, 0.35, 0.36, 1.72)
+  banks.push(driftBody)
   const water = riverSurface(scene)
   box(river, darkRock, 0, 6.42, -122, 15, 1, 14)
   falls.add(0, 9.69, -115.38, 15, 25, 0)
@@ -345,7 +367,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
   const summit = slab(0, 148, 164, 17.2, 12, true)
   arch(17.2, 153)
   for (const d of [-1, 1]) {
-    lantern(summit, d * 2, 17.2, -157)
+    lamp(summit, d * 2, 17.2, -157)
     pine(summit, d * 4.65, 17.2, -157, 1.3, d * 1.19)
   }
   for (const [x, y, s] of [
@@ -367,7 +389,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     box(detour, wood[i % wood.length], -3.94 - i * 0.334, 8.93, -40.42, 0.311, 0.14, 1.3 + sin(i) * 0.13)
   }
   for (const side of [-1, 1]) box(detour, timber, -5.23, 8.78, -40.42 + side * 0.48, 3.35, 0.16, 0.14)
-  ruins(section(41), section(68), section(151))
+  ruins(section(41), section(68), section(151), lamp)
   wall(-8.39, 9.83, -41.27, 0.67, 1.66, 0.57)
   wall(4.82, 10.83, -68.51, 0.67, 1.66, 0.57)
   wall(-4.33, 18.03, -150.54, 0.67, 1.66, 0.57)
@@ -385,7 +407,7 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     force.y = 0
     force.normalize()
     pendulum.velocity.set(-force.z * 2.35, 0, force.x * 2.35)
-    if (id === 0) opened = true
+    if (id === 0) gateUnlocked = opened = true
     if (id === 1) called = true
   }
   function reset(stage: number) {
@@ -394,11 +416,11 @@ export function buildCourse(scene: T.Scene, world: R.World) {
       p.angle.setScalar(0)
       p.velocity.setScalar(0)
     }
-    opened = stage >= 4
+    gateUnlocked = opened = stage >= 4
     called = stage >= 5
     doorTime = Number(opened)
     callTime = Number(called) * 3
-    doorWall.setEnabled(!opened)
+    crossing.reset()
     floating.reset()
     for (const ferry of ferries) {
       ferry.t = 0
@@ -406,10 +428,9 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     }
   }
   function tick(dt: number, time: number, standing?: Floor, rider?: T.Vector3) {
-    if (opened) {
-      doorTime = Math.min(1, doorTime + dt * 0.78)
-      if (doorTime > 0.63) doorWall.setEnabled(false)
-    }
+    const doorwayOccupied = rider && rider.z < -71.55 && rider.z > -74.82 && Math.abs(rider.x) < 2.83
+    if (opened || !doorwayOccupied)
+      doorTime = Math.max(0, Math.min(1, doorTime + dt * (opened ? 0.78 : -0.78)))
     if (called) callTime = Math.min(3, callTime + dt)
     pivots.forEach((g, i) => {
       const p = pendulums[i]
@@ -422,9 +443,24 @@ export function buildCourse(scene: T.Scene, world: R.World) {
       bellBodies[i].setTranslation(center)
       bellBodies[i].setRotation(g.quaternion)
     })
-    doors.forEach((g, i) => (g.rotation.y = (i ? 1 : -1) * smoothstep(doorTime, 0, 1) * 1.51))
+    doors.forEach((g, i) => {
+      const sign = i ? 1 : -1
+      g.rotation.y = -sign * smoothstep(doorTime, 0, 1) * 1.51
+      doorBodies[i].setRotation(g.quaternion)
+      doorBodies[i].setTranslation(
+        V(-sign * 1.195, 2, 0)
+          .applyQuaternion(g.quaternion)
+          .add(g.position),
+      )
+    })
     pool.rotation.z = time * 0.089
-    const carry = V()
+    const carry = V(0, crossing.tick(dt, standing, rider), 0)
+    drift.position.set(
+      -3 + 0.23 * sin(time * 1.31),
+      9.78 + 0.042 * sin(time * 3),
+      -122 + 3.64 * sin(time * 0.54),
+    )
+    driftBody.setTranslation(drift.position)
     ferries.forEach((ferry, i) => {
       const { f, deck, start, end, raft } = ferry
       if (standing === f && ferry.t === 0 && (raft || callTime > 2.9)) ferry.t = 0.01
@@ -453,7 +489,10 @@ export function buildCourse(scene: T.Scene, world: R.World) {
   }
   function visible(s: number, cameraZ: number, q = 1) {
     const reach = [34, 42, 49, 56][q]
+    bridgeRoot.visible = s < reach
+    crossing.render()
     for (let i = 0; i < bells.length; i++) pivots[i].parent!.visible = Math.abs(s + bells[i].z) < reach
+    drift.visible = Math.abs(s - 122) < reach
     for (const f of ferries) f.deck.visible = Math.abs(s + f.f.z) < reach
     for (const door of doors) door.visible = Math.abs(s - 72) < reach
     pool.visible = Math.abs(s - 26.7) < reach
@@ -467,7 +506,20 @@ export function buildCourse(scene: T.Scene, world: R.World) {
     }
   }
   return {
+    crossing,
+    wall,
+    floor,
     floors,
+    lamps,
+    get gateUnlocked() {
+      return gateUnlocked
+    },
+    toggleGate() {
+      if (gateUnlocked) opened = !opened
+    },
+    groundAt(point: T.Vector3) {
+      return floors.find((f) => inFloor(f, point))
+    },
     falls,
     water,
     solids,

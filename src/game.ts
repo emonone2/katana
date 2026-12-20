@@ -1,9 +1,13 @@
+import { temple } from './temple'
+import { crates } from './crates'
+import { wildlife } from './life'
+import { surfaces } from './surfaces'
 import { relics } from './shrine'
 import { guards } from './guards'
 import { braziers } from './path'
 import { flock } from './flock'
 import R from '@dimforge/rapier3d-compat'
-import { V, clamp, shade } from './art'
+import { V, clamp } from './art'
 import { bells, buildCourse, inFloor } from './course'
 import { createView } from './view'
 import { traveler } from './traveler'
@@ -15,6 +19,7 @@ export type Mode = 'playing' | 'pause' | 'won' | 'settings'
 export type HUD = {
   mode: Mode
   seals: number
+  blessed: boolean
   lighting: number
   weather: number
   hp: number
@@ -41,21 +46,31 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   const charms = relics(view.scene)
   const birds = flock(view.scene, audio)
   const actor = traveler(view.scene)
-  const player = pilgrim(world, course, audio.play, actor.sword.swing)
+  // Route sound and AI hearing through the same swing event.
+  const player = pilgrim(
+    world,
+    course,
+    (name) => {
+      if (name === 'swing' || name === 'combo' || name === 'heavy' || name === 'counter') {
+        audio.at(name, actor.root.position)
+        rivals.disturb(actor.root.position, 5)
+      } else audio.play(name)
+    },
+    actor.sword.swing,
+  )
   const rivals = guards(view.scene, world, player, actor, audio, fx.emit)
   const keys = new Set<string>(),
     stick = V()
-  const footprints = Array.from({ length: 32 }, () => {
-    const mark = shade(view.scene, 0, 0, 0, 0.17, 0.32, 0.45)
-    mark.visible = false
-    return mark
-  })
+  const shrine = temple(view.scene, course, audio, fx.emit)
+  const props = crates(view.scene, course, audio, fx.emit)
+  const tracks = surfaces(view.scene, course, audio, fx.emit)
+  const fauna = wildlife(view.scene, audio, view.camera)
   const touch = matchMedia('(pointer:coarse),(max-width:660px)').matches
-  let foot = 0,
-    mode: Mode = 'playing',
+  let mode: Mode = 'playing',
     movedAt = Infinity,
     dirty = true,
     lookPointer = -1
+  let heavy = false
   let attack = false
   let jump = false,
     interact = false,
@@ -64,10 +79,12 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     snap = true
   let previous = ''
   function hud() {
-    let hint = player.hint() || charms.message(player.time)
+    const item = shrine.nearby(player)
+    let hint = shrine.message(player.time) || item?.label || player.hint() || charms.message(player.time)
     if (touch && player.pose().hang && hint) hint = 'Push forward to climb'
     const data = {
       seals: charms.count,
+      blessed: player.blessed,
       stage: player.stage,
       hp: player.health,
       enemy: rivals.target?.hp ?? 0,
@@ -75,7 +92,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
       hurt: player.stunned > 0,
       mode,
       hint,
-      action: player.nearby() >= 0,
+      action: !!item || player.nearby() >= 0,
       fall: player.dead,
       guide: player.time < movedAt + 4,
       quality: view.quality,
@@ -93,7 +110,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   function release() {
     keys.clear()
     stick.set(0, 0, 0)
-    jump = interact = attack = false
+    jump = interact = heavy = attack = false
     lookPointer = -1
   }
   function setMode(value: Mode) {
@@ -110,12 +127,17 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   }
   function restart(id: number) {
     player.spawn(id)
+    actor.resetPose()
     rivals.reset(id === 0)
-    if (!id) charms.reset()
+    if (!id) {
+      charms.reset()
+      props.reset()
+      shrine.reset()
+    }
     movedAt = id ? 0 : Infinity
     view.recenter()
     snap = true
-    if (id === 0) footprints.forEach((o) => (o.visible = false))
+    if (id === 0) tracks.reset()
     setMode('playing')
   }
   function key(code: string, pressed: boolean) {
@@ -129,6 +151,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
     }
     if (mode !== 'playing') return
     keys.add(code)
+    if (code === 'KeyG') heavy = attack = true
     if (code === 'KeyF') attack = true
     if (code === 'Space') jump = true
     if (code === 'KeyE') interact = true
@@ -180,8 +203,13 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
       jump,
       interact,
       attack,
+      heavy,
+      side: Math.sign(axis('KeyD', 'KeyA') + stick.x),
       block: keys.has('KeyQ'),
-      focus: player.nearby() === -1 ? rivals.target?.pos : undefined,
+      focus:
+        player.nearby() === -1 && rivals.target && player.pos.distanceTo(rivals.target.pos) < 2.7
+          ? rivals.target.pos
+          : undefined,
       run: keys.has('ShiftLeft') || keys.has('ShiftRight'),
       duck: keys.has('KeyC'),
     }
@@ -189,11 +217,19 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
   function update() {
     const before = player.standing
     const wasDead = player.dead
+    const item = interact && !actor.sword.swing.active && shrine.nearby(player)
+    if (item) {
+      item.use()
+      interact = false
+      actor.reach()
+      rivals.disturb(player.pos, 4)
+    }
     player.tick(input())
+    shrine.update(player, step, view.weather.night)
     audio.listen(player.pos, view.yaw)
     fires(player.time, player.pos, fx.emit, audio, view.quality)
     birds.update(player.time, step, player.pos)
-    attack = false
+    heavy = attack = false
     actor.root.position.copy(player.pos)
     actor.root.rotation.set(player.collapse * 1.46, player.facing, 0, 'YXZ')
     if (player.collapse) actor.root.position.y += 0.14 * player.collapse
@@ -230,36 +266,37 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
       player.heal()
       audio.play('chime')
     }
+    const { night, rain } = view.weather
+    tracks.update(step, player.pos, rain)
+    fauna(player.pos, player.time, step, night, rain, view.quality)
     fx.update(step, canvas.height)
-    if (actor.update(player.time, step, player.pose(), player.guard, player.stunned)) {
+    if (actor.update(player.time, step, player.pose(), player.guard, player.stunned + player.recoil)) {
       if (f === raft.f) course.water.ripple(player.pos)
-      if (f?.kind === 'stone' || f?.kind === 'snow')
-        fx.emit(f.kind === 'stone' ? 'dust' : 'snow', player.pos, 5, 0.18)
+      const pose = player.pose()
+      if (!pose.duck) rivals.disturb(player.pos, pose.speed > 5 ? 6.8 : 3.6)
+      if (f && course.crossing.step(f)) audio.at('creak', actor.contact)
+      tracks.step(player, actor.contact, rain)
       if (player.pos.distanceTo(course.falls.falls[0].impact) < 4.55) {
         fx.emit('spray', player.pos, 12, 0.23)
         audio.play('splash')
-      }
-      audio.play(f?.kind === 'wood' ? 'wood' : 'stone')
-      if (f?.kind === 'snow') {
-        const mark = footprints[foot % footprints.length]
-        mark.position.copy(player.pos)
-        mark.position.x += foot % 2 ? 0.107 : -0.107
-        mark.position.y = f.y + 0.016
-        mark.visible = true
-        foot++
       }
     }
     if (actor.sword.swing.cutting && !player.dead && !player.finishing) {
       course.bellBodies.forEach((body, i) => {
         const hit = actor.sword.contact(body)
         if (!hit) return
+        if (i === 0 && !course.opened) audio.at('door', V(0, 11, -72))
         player.strike(i, hit)
         audio.at('bell', hit)
+        rivals.disturb(bells[i], 12)
         birds.alert(bells[i], 8.45)
         fx.emit('spark', hit, 20)
       })
     }
-    if (!player.finishing) rivals.tick()
+    if (!player.finishing) {
+      props.tick(step, player, actor, rivals.disturb)
+      rivals.tick()
+    }
     if (!wasDead && player.dead && player.health === 0) audio.at('death', player.pos)
     if (player.complete) setMode('won')
   }
@@ -296,6 +333,7 @@ export async function start(canvas: HTMLCanvasElement, report: (hud: HUD) => voi
         course.falls.falls,
         course.ferries[2].deck.position,
         view.weather.rain,
+        view.weather.night,
       )
       hud()
       dirty = true

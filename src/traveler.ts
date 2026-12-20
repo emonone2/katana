@@ -1,4 +1,5 @@
-import { katana } from './sword'
+import { katana, trail } from './sword'
+import { breeze } from './wind'
 import * as T from 'three'
 import {
   PI,
@@ -275,6 +276,7 @@ export function traveler(scene: T.Scene, guard = false) {
   )
   const right = limbs[1]
   const sword = katana(hips, right.hand, cream)
+  const updateTrail = trail(scene, sword)
   const scarfGeo = new T.PlaneGeometry(0.146, 1.08, 5, 22)
   const scarfMat = (guard ? sash : cream).clone()
   scarfMat.side = T.DoubleSide
@@ -288,6 +290,15 @@ export function traveler(scene: T.Scene, guard = false) {
     hanging = 0,
     crouch = 0,
     speed = 0
+  let lean = 0,
+    twist = 0
+  function impact(from: T.Vector3, force: number) {
+    const local = from.clone().applyQuaternion(root.quaternion.clone().invert())
+    lean = -local.x * force * 0.52
+    twist = local.z * force * 0.24
+  }
+  let reach = 0
+  const contact = V()
   function update(t: number, dt: number, state: Posture, block = false, recoil = 0) {
     const { pull, ground } = state
     speed = damp(speed, state.speed, 16, dt)
@@ -305,6 +316,9 @@ export function traveler(scene: T.Scene, guard = false) {
     chest.rotation.y = sin(stride) * swing * 0.13
     head.rotation.x = -chest.rotation.x * 0.59 - 0.038 + 0.045 * sin(t * 2)
     gourd.rotation.x = 0.26 * sin(stride + 0.44) * swing + 0.079 * sin(t * 1.6)
+    const wind = breeze.value * cos(root.rotation.y)
+    const slash = sword.swing.active ? sin(PI * sword.swing.phase) : 0
+    head.rotation.z = damp(head.rotation.z, -wind * 0.044 + state.land * 0.08 + slash * 0.06, 9, dt)
     const jog = swing * (1 - air)
     for (const { thigh, knee, foot, shoulder, elbow, dir } of limbs) {
       const wave = cos(stride) * dir
@@ -319,10 +333,25 @@ export function traveler(scene: T.Scene, guard = false) {
       shoulder.rotation.z =
         dir * (0.171 + 0.4 * air + 0.12 * jog + (state.balance ? 0.82 : 0)) * (1 - hanging * 0.85)
       elbow.rotation.x = 0.24 + 0.51 * pace + 0.36 * air + 0.05 * cos(t * 2.2)
+      // Brace the soles and keep the reach stable through the shimmy.
+      shoulder.rotation.x = lerp(shoulder.rotation.x, 2.46, hanging)
+      elbow.rotation.x = lerp(elbow.rotation.x, 0.41, hanging)
+      thigh.rotation.x = lerp(thigh.rotation.x, 1.13 + dir * 0.14, hanging)
+      knee.rotation.x = lerp(knee.rotation.x, -1.31, hanging)
+      foot.rotation.x = lerp(foot.rotation.x, 0.42, hanging)
     }
+    if (reach > 0) {
+      reach = Math.max(0, reach - dt * 2.7)
+      right.shoulder.rotation.x += 1.34 * sin(reach * PI)
+    }
+    chest.rotation.z = lean
+    chest.rotation.y += twist
+    lean = damp(lean, 0, 10, dt)
+    twist = damp(twist, 0, 8, dt)
     chest.rotation.x += 0.61 * recoil
     head.rotation.x += 0.25 * recoil
     sword.pose(root, chest, right.shoulder, right.elbow, block)
+    updateTrail()
     const p = scarfGeo.attributes.position
     for (let j = 0; j <= 22; j++)
       for (let i = 0; i <= 5; i++) {
@@ -332,11 +361,32 @@ export function traveler(scene: T.Scene, guard = false) {
         const y = -v * (1.11 - 0.57 * pace) + v * v * 0.055 * sin(t * 4.2 - v * 8 + u)
         const z =
           0.057 + v * (0.38 + pace * 0.68) + 0.038 * cos(u * 8 + v * 5) + 0.071 * v * sin(t * 3.8 - v * 8)
-        p.setXYZ(j * 6 + i, x, y, z)
+        p.setXYZ(
+          j * 6 + i,
+          x + v * v * (wind * 0.24 + slash * 0.32),
+          y + v * v * (clamp(-state.vertical * 0.04, -0.22, 0.56) + state.land * 0.28 + slash * 0.18),
+          z,
+        )
       }
     p.needsUpdate = true
     scarfGeo.computeVertexNormals()
-    return ground && speed > 0.5 && Math.floor((stride + 0.9) / PI) !== Math.floor((last + 0.9) / PI)
+    const landed = ground && speed > 0.5 && Math.floor((stride + 0.9) / PI) !== Math.floor((last + 0.9) / PI)
+    if (landed) limbs[Math.floor((stride + 0.9) / PI) % 2 ? 0 : 1].foot.getWorldPosition(contact)
+    return landed
   }
-  return { root, shadow, update, sword }
+  return {
+    root,
+    shadow,
+    update,
+    sword,
+    contact,
+    impact,
+    resetPose() {
+      lean = twist = reach = 0
+      updateTrail()
+    },
+    reach() {
+      reach = 1
+    },
+  }
 }

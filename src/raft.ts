@@ -47,9 +47,15 @@ export function lashLogs(deck: T.Group, d: number) {
     const grain = m.map!.clone()
     grain.rotation = PI / 2
     grain.repeat.set(1, 3)
-    wood.map = wood.bumpMap = grain
+    wood.map = grain
+    for (const channel of ['normalMap', 'roughnessMap'] as const) {
+      const texture = m[channel]!.clone()
+      texture.rotation = grain.rotation
+      texture.repeat.copy(grain.repeat)
+      wood[channel] = texture
+    }
     wood.roughness = 0.43
-    wood.bumpScale = 0.066
+    wood.normalScale.setScalar(0.98)
     return wood
   })
   const binding = new T.TorusGeometry(0.188, 0.018, 5, 13)
@@ -137,7 +143,7 @@ export function buoyancy() {
     heave += ((height - f.y) * 43 - heave * 5.6) * dt
     spinX += (((bow - stern) * 0.238 + dz * 0.012 - pitch) * 26 - spinX * 5.4) * dt
     spinZ += (((right - left) * 0.298 - dx * 0.016 - roll) * 26 - spinZ * 5.4) * dt
-    side += (dx * 1.8 + 0.29 * sin(time * 1.72) - f.x * 1.43 - side * 1.85) * dt
+    side += (dx * 1.8 + 0.29 * sin(time * 1.72) - f.x * 1.43 - side * (1.85 + 0.09 * Math.abs(side))) * dt
     let x = f.x + side * dt
     const y = f.y + heave * dt
     // The fixed landing path stays open. Slide along the bank at the steering limit.
@@ -153,6 +159,7 @@ export function buoyancy() {
         true,
       )
       if (sweep) {
+        spinZ += 0.043 * side
         side = -side * 0.24
         x = f.x - Math.sign(rock.translation().x) * 0.026
       }

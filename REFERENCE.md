@@ -25,10 +25,10 @@ The panorama is a generated ink-wash painting. The remaining models, textures, e
 
 ## Expansion
 
-The original seven checkpoints and three bell objectives remain in the same locations. The added shrine detour, five sentinels, three seals, weather, lighting options and combat extend the recorded journey.
+The original seven checkpoints and three bell objectives remain in the same locations. The added shrine detour, six sentinels, three seals, weather, lighting options and combat extend the recorded journey.
 
 - The traveler and sentinels share the same articulated rig. The equipped blade moves from scabbard to wrist. Two line segments sampled along its curve test Rapier colliders during the cutting phase. Each collider reacts once per swing. Bell angular velocity drives the visible pivot and the cylinder collider.
 - Nearby ravens lift off with staggered timing. They steer using separation, alignment and cohesion before returning to their perches. Distant silhouettes and drifting leaves use instancing.
 - The Ink River is the existing navigable water crossing. Four Gerstner components drive water displacement and supply four flotation samples for the bound logs. Damped vertical and angular springs approximate buoyancy, while Rapier checks bank clearance and passenger contact. The original forward trip is automatic. Lateral control comes from shifting weight.
-- Surface shading uses a shoreline depth estimate, a refracted copy of the opaque scene, Fresnel highlights, foam and expanding contact rings. Higher settings also project a clipped mirror view when supported. Submerged details are viewed from above. Water entry triggers recovery.
+- Surface shading uses a shoreline depth estimate, a refracted copy of the opaque scene, Fresnel highlights, foam and expanding contact rings. Higher settings also project a clipped mirror view when supported. Submerged details are viewed from above. Water entry briefly applies buoyancy and current before recovery.
 - The game uses local occlusion maps, baked rock shading, contact decals and a moving sun shadow map. Three nearby fires share a pool of point lights. Sound comes from Web Audio synthesis with positional panners and distance-limited environmental layers. Performance depends on the browser, GPU, display size and quality tier.

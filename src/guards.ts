@@ -10,6 +10,9 @@ type State =
   | 'idle'
   | 'patrol'
   | 'observe'
+  | 'investigate'
+  | 'search'
+  | 'return'
   | 'detect'
   | 'alert'
   | 'chase'
@@ -27,6 +30,7 @@ const camps = [
   [3.45, 9, 42.72, -3.14, 4.6, 39.5, 44.45],
   [-2.68, 10, 69.11, -4.13, 4.45, 63.94, 71.05],
   [2.12, 10, 111.86, -3.45, 3.49, 108.52, 114.56],
+  [3.7, 17.2, 154.6, -4.6, 4.6, 148.55, 162.75],
   [-2.41, 17.2, 155.2, -4.6, 4.6, 148.55, 162.75],
 ]
 export function guards(
@@ -54,6 +58,10 @@ export function guards(
       from,
       to,
       index,
+      flanker: index === 4,
+      lastAttack: -1,
+      stagger: 0.37,
+      noise: 0,
       state: 'idle' as State,
       age: 0,
       hp: 90,
@@ -73,7 +81,10 @@ export function guards(
     e.state = state
     e.age = 0
     if (state === 'attack' || state === 'dodge' || state === 'block') e.turn++
-    if (state === 'attack') e.model.sword.swing.begin()
+    if (state === 'attack') {
+      e.lastAttack = player.time
+      e.model.sword.swing.begin()
+    }
     if (state === 'death') {
       e.body.setEnabled(false)
       audio.at('death', e.pos)
@@ -84,6 +95,8 @@ export function guards(
     for (const e of enemies) {
       if (e.hp === 0 && !full) continue
       e.hp = 90
+      e.lastAttack = -1
+      e.noise = 0
       e.turn = e.age = e.attackDelay = e.lost = 0
       e.memory.copy(e.home)
       e.patrol = 1
@@ -93,31 +106,48 @@ export function guards(
       e.body.setEnabled(true)
       e.body.setTranslation(e.pos.clone().add(V(0, 0.84, 0)))
       e.model.sword.swing.reset()
+      e.model.resetPose()
       e.state = 'idle'
     }
   }
-  function clearSight(e: Enemy, direction: T.Vector3, distance: number) {
+  function clearSight(e: Enemy) {
     const eye = e.pos.clone().add(V(0, 1.31, 0))
-    const hit = world.castRay(new R.Ray(eye, direction), distance, true, undefined, undefined, e.body)
+    const toChest = player.pos.clone().sub(eye)
+    toChest.y += player.pose().duck ? 0.84 : 1.31
+    const hit = world.castRay(new R.Ray(eye, toChest), 1, true, undefined, undefined, e.body)
     return !hit || hit.collider.handle === player.capsule.handle
+  }
+  function disturb(where: T.Vector3, radius: number) {
+    for (const e of enemies) {
+      if (
+        e.pos.distanceTo(where) > radius ||
+        !['patrol', 'idle', 'observe', 'return', 'search', 'investigate'].includes(e.state)
+      )
+        continue
+      // Sound gives a place to inspect, never a tracking lock.
+      e.memory.copy(where).round()
+      e.noise = player.time + 2.4
+      enter(e, 'investigate')
+    }
+  }
+  function ally(e: Enemy) {
+    return enemies.find((a) => a !== e && a.hp && a.from === e.from)
   }
   function chooseState(e: Enemy, dir: T.Vector3, range: number) {
     const { state, age } = e
     const forward = V(-sin(e.heading), 0, -cos(e.heading))
-    const heard =
-      range < (player.pose().speed > 5 ? 6.8 : player.pose().duck ? 1.48 : 3.6) ||
-      (range < 5 && hero.sword.swing.active)
     const sees =
-      range < 8.2 &&
-      (dir.dot(forward) > 0.21 || heard) &&
+      !player.dead &&
+      range < (player.pose().duck ? 4.4 : 8.2) &&
+      dir.dot(forward) > 0.21 &&
       Math.abs(e.pos.y - player.pos.y) < 1.68 &&
-      clearSight(e, dir, range)
+      clearSight(e)
     if (sees) {
       e.memory.copy(player.pos)
       e.lost = 0
     } else e.lost += step
     if (state === 'damage') {
-      if (age > 0.37) enter(e, e.hp <= 30 ? 'retreat' : 'chase')
+      if (age > e.stagger) enter(e, e.hp <= 30 ? 'retreat' : 'chase')
       return
     }
     if (state === 'attack') {
@@ -129,6 +159,16 @@ export function guards(
     }
     if (state === 'dodge' || state === 'block' || state === 'retreat') {
       if (age > (state === 'block' ? 0.68 : 0.37)) enter(e, 'chase')
+      return
+    }
+    if (state === 'investigate' || state === 'search' || state === 'return') {
+      if (sees) enter(e, 'detect')
+      else if (state === 'investigate' && (player.time > e.noise || e.pos.distanceTo(e.memory) < 1))
+        enter(e, 'search')
+      else if (state === 'search') {
+        e.heading += step * 2.65
+        if (age > 2.4) enter(e, 'return')
+      } else if (state === 'return' && (age > 5 || e.pos.distanceTo(e.home) < 0.4)) enter(e, 'idle')
       return
     }
     if (state === 'idle' || state === 'patrol' || state === 'observe') {
@@ -145,12 +185,25 @@ export function guards(
       return
     }
     if (e.lost > 1.6 || player.dead || player.finishing) {
-      enter(e, 'idle')
+      enter(e, 'search')
       return
     }
-    if (state === 'detect' && age > 0.21) enter(e, 'alert')
+    if (state === 'detect' && sees && age > (player.pose().duck ? 0.58 : 0.21)) {
+      enter(e, 'alert')
+      disturb(e.pos, 9)
+    }
     if (state === 'alert' && age > 0.42) enter(e, 'chase')
     if (state === 'chase' && sees && range < 1.74 && e.attackDelay <= 0) {
+      const partner = ally(e)
+      if (
+        partner &&
+        (partner.state === 'attack' ||
+          player.time - partner.lastAttack < 1.04 ||
+          (partner.state === 'chase' &&
+            partner.lastAttack < e.lastAttack &&
+            partner.pos.distanceTo(e.memory) < 2.4))
+      )
+        return
       if (hero.sword.swing.active && e.turn % 3 === 1) enter(e, 'dodge')
       else if (hero.sword.swing.active && e.turn % 3 === 2) enter(e, 'block')
       else enter(e, 'attack')
@@ -161,9 +214,19 @@ export function guards(
     const delta = e.memory.clone().sub(pos)
     delta.y = 0
     if (state === 'patrol') delta.set(e.home.x + e.patrol * 1.77 - pos.x, 0, e.home.z - pos.z)
+    if (state === 'return') delta.set(e.home.x - pos.x, 0, e.home.z - pos.z)
     const dir = delta.clone().normalize()
     const lateral = V(dir.z, 0, -dir.x)
-    const speed = state === 'patrol' ? 0.94 : state === 'chase' ? 2.56 : state === 'retreat' ? -2 : 0
+    const speed =
+      state === 'return' || state === 'investigate'
+        ? 1.6
+        : state === 'patrol'
+          ? 0.94
+          : state === 'chase'
+            ? 2.56
+            : state === 'retreat'
+              ? -2
+              : 0
     const wish = dir.clone().multiplyScalar(speed)
     if (speed > 0 && delta.length() < (state === 'patrol' ? 0.1 : 1.23)) wish.setScalar(0)
     if (state === 'dodge') wish.copy(lateral).multiplyScalar(e.turn % 2 ? 4.4 : -4.4)
@@ -179,9 +242,17 @@ export function guards(
       if (obstacle && obstacle.collider !== player.capsule)
         wish.addScaledVector(lateral, pos.x > 0 ? 2.9 : -2.9)
     }
+    const partner = ally(e)
+    if (partner && state === 'chase') {
+      const gap = pos.clone().sub(partner.pos)
+      if (gap.length() < 1.48) wish.addScaledVector(gap.normalize(), 1.85)
+      const waiting = partner.state === 'attack' || player.time - partner.lastAttack < 1.04
+      if (waiting && delta.length() < 2.2) wish.addScaledVector(dir, -2.25)
+      if (delta.length() > 1.8 && delta.length() < 5) wish.addScaledVector(lateral, e.flanker ? 1.85 : -0.59)
+    }
     if (state !== 'damage') e.velocity.lerp(wish, 0.24)
     else e.velocity.multiplyScalar(0.85)
-    if (!['idle', 'observe', 'damage', 'attack'].includes(state)) {
+    if (!['idle', 'observe', 'search', 'damage', 'attack'].includes(state)) {
       const angle = Math.atan2(-dir.x, -dir.z) - e.heading
       e.heading += Math.atan2(sin(angle), cos(angle)) * 0.17
     }
@@ -202,13 +273,18 @@ export function guards(
       if (
         e.state === 'block' &&
         dir.dot(V(-sin(e.heading), 0, -cos(e.heading))) > 0.2 &&
-        hero.sword.swing.combo < 2
+        hero.sword.swing.power < 52
       ) {
+        e.model.impact(dir, -0.24)
         audio.at('clang', cut)
         emit('spark', cut, 23)
       } else {
-        e.hp = Math.max(0, e.hp - (hero.sword.swing.combo === 2 ? 52 : 34))
-        e.velocity.copy(dir).multiplyScalar(-4.2)
+        const power = hero.sword.swing.power
+        e.model.impact(dir, -power / 65)
+        e.hp = Math.max(0, e.hp - power)
+        e.stagger = power > 52 ? 0.64 : 0.37
+        e.age = 0
+        e.velocity.copy(dir).multiplyScalar(-2.5 - power * 0.05)
         e.memory.copy(player.pos)
         e.model.sword.swing.reset()
         enter(e, e.hp ? 'damage' : 'death')
@@ -216,17 +292,22 @@ export function guards(
         emit('spark', cut, 13)
       }
     }
-    const hit = e.model.sword.contact(player.capsule)
+    const facing = V(sin(player.facing), 0, cos(player.facing)).dot(dir) > 0.12
+    const clash = (player.guard || hero.sword.swing.cutting) && e.model.sword.clash(hero.sword)
+    const hit = clash || e.model.sword.contact(player.capsule)
     if (!hit) return
-    if (
-      (player.guard && V(sin(player.facing), 0, cos(player.facing)).dot(dir) > 0.12) ||
-      hero.sword.swing.cutting
-    ) {
+    if ((player.guard && facing) || clash) {
+      const perfect = player.parrying && facing
+      hero.impact(dir, 0.21)
+      player.defend(perfect)
       e.model.sword.swing.reset()
-      enter(e, 'retreat')
-      audio.at('clang', hit)
-      emit('spark', hit, 28)
+      e.stagger = perfect ? 1.04 : 0.37
+      e.velocity.copy(dir).multiplyScalar(perfect ? -3.1 : -1.8)
+      enter(e, perfect ? 'damage' : 'retreat')
+      audio.at(perfect ? 'parry' : 'clang', hit)
+      emit('spark', hit, perfect ? 46 : 28)
     } else if (player.hurt(22, dir)) {
+      hero.impact(dir, 0.85)
       audio.at('hit', hit)
       emit('spark', hit, 12)
     }
@@ -255,11 +336,11 @@ export function guards(
         model.shadow.visible = e.age < 1.64
         continue
       }
-      if (range < nearest && Math.abs(pos.y - player.pos.y) < 1.55 && clearSight(e, direction, range)) {
+      if (range < nearest && Math.abs(pos.y - player.pos.y) < 1.55 && clearSight(e)) {
         nearest = range
         focus = e
       }
-      if (model.sword.swing.tick(step)) audio.at('swing', pos)
+      if (model.sword.swing.tick(step)) audio.at(model.sword.swing.cue, pos)
       chooseState(e, direction, range)
       const speed = move(e)
       model.root.position.copy(pos)
@@ -278,7 +359,7 @@ export function guards(
           land: 0,
         },
         e.state === 'block',
-        e.state === 'damage' ? 1 - e.age * 2 : 0,
+        e.state === 'damage' ? 1 - e.age / e.stagger : 0,
       )
       if (stride && range < 8) audio.at('step', pos)
       if (range < 2.83) fight(e, direction)
@@ -286,6 +367,8 @@ export function guards(
   }
   return {
     tick,
+    enemies,
+    disturb,
     reset,
     get target() {
       return focus?.hp ? focus : undefined
